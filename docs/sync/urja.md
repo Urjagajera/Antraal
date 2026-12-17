@@ -14,6 +14,23 @@ See `docs/ACTION_PLAN.md` §3–§4.
   - `src/constants.ts`: region, tag keys, wake-lock duration (20 min)
   - 19 unit tests passing (`npm test`), `npm run typecheck` clean
 
+- Dec 17 (late): branch `feat/planner`, in `@antraal/core`:
+  - `planner.ts`: `buildPlan()` makes a dry-run (draft) sleep plan from a resource list (CLAUDE.md §4 matrix, decision D6), with cost before/after and warnings
+  - `safety.ts`: `assertDestructiveActionAllowed()` (approved-plan membership, antraal:system on live tags, restore point available), `approvePlan()`, `SafetyError` with codes
+  - `wakeLock.ts`: DynamoDB params for acquire / attach execution / release (no AWS SDK needed)
+  - 49 unit tests passing
+
+## How Krisha's workflows should use the safety checks
+- **Right before every** TerminateInstances / DeleteVolume / ReleaseAddress call, call
+  `assertDestructiveActionAllowed({ plan, projectId, resourceId, kind, liveTags, manifest })`.
+  - `plan`: read fresh from DynamoDB (must be `approved` or `executing`)
+  - `liveTags`: read from AWS right then (DescribeInstances / DescribeVolumes / DescribeAddresses), not from our table
+  - `manifest`: the `ManifestRecord` with `restorePointState: 'available'` (set it only after the AMI/snapshot is confirmed available)
+  - On `SafetyError`: do not delete, write an audit entry with `result: 'failure'`, mark the plan `partially-failed`.
+- Volumes attached to a slept instance get action `ebs-covered-by-ami`: **do nothing** with them; the AMI covers them.
+- Wake lock: `PutCommand(acquireWakeLockParams(...))`; a `ConditionalCheckFailedException` means a wake is already running. Release with `DeleteCommand(releaseWakeLockParams(...))`.
+- **Discovery must include each instance's attached volumes** as `ebs-volume` resources, or the AMI cost estimate is unknown.
+
 ## Changed in shared code
 - **New contract in `packages/core`. Krisha: please review the PR from `feat/core`**, especially:
   - `API_ROUTES` in `src/api.ts` (you wire these in API Gateway)
@@ -28,5 +45,6 @@ See `docs/ACTION_PLAN.md` §3–§4.
 - Any real AWS responses that differ from what the types assume.
 
 ## Next
-- Dec 18 AM: plan builder, manifest builder (from DescribeInstances output), safety checks (plan membership, system-resource exclusion, restore-point-before-delete), wake-lock condition helpers, all with tests.
+- Dec 18 AM: manifest builder (from DescribeInstances / DescribeInstanceAttribute output) with tests.
 - Fill the pricing table from official AWS pricing pages (needs no AWS account).
+- Then: discovery handler (mocked SDK tests), React scaffold.

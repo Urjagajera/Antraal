@@ -4,3 +4,6 @@ export * from './keys';
 export * from './resources';
 export * from './pricing';
 export * from './api';
+export * from './planner';
+export * from './safety';
+export * from './wakeLock';

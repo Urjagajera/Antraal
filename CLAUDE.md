@@ -279,7 +279,7 @@ Success check: after a sleep → wake cycle, **the app serves the same data as b
   `start(<module>): <what this module will do and key details>`
 - When **finishing** that module, make a commit with a message like:
   `end(<module>): <what was built, what works, any known limits>`
-- Modules: `infra`, `discovery`, `planner`, `sleep-workflow`, `wake-workflow`, `wake-link`, `web-dashboard`, `auto-sleep`, `demo-project`, `docs`.
+- Modules: `core`, `infra`, `discovery`, `planner`, `sleep-workflow`, `wake-workflow`, `wake-link`, `web-dashboard`, `auto-sleep`, `demo-project`, `docs`.
 
 ---
 

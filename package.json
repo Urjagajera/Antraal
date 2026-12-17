@@ -10,7 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core --noEmit",
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/functions --noEmit",
     "check:prices": "node scripts/check-prices.mjs"
   },
   "devDependencies": {

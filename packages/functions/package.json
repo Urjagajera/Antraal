@@ -1,0 +1,19 @@
+{
+  "name": "@antraal/functions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Antraal Lambda handlers (discovery, planner, projects, wake-link). Bundled with esbuild by the CDK app.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@antraal/core": "*",
+    "@aws-sdk/client-cloudformation": "^3.700.0",
+    "@aws-sdk/client-cloudtrail": "^3.700.0",
+    "@aws-sdk/client-ec2": "^3.700.0",
+    "@aws-sdk/client-resource-groups-tagging-api": "^3.700.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "aws-sdk-client-mock": "^4.1.0"
+  }
+}

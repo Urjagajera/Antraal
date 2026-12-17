@@ -1,4 +1,4 @@
-import { stepsForAction, type Plan, type ResourceProgress, type SleepStep } from '@antraal/core';
+import { stepsForAction, type AuditEntry, type Plan, type ResourceProgress, type SleepStep } from '@antraal/core';
 
 /**
  * Demo mode only: a time-based simulation of the sleep workflow, so the progress page can be
@@ -34,4 +34,35 @@ export function simulateSleepProgress(plan: Plan, now: Date): { resources: Resou
   });
 
   return { resources, done };
+}
+
+/**
+ * Demo mode only: the audit entries the sleep workflow would have written for every step that
+ * the simulation has finished so far (same shape and step names as the real workflow).
+ */
+export function simulatedStepAudits(plan: Plan, now: Date): AuditEntry[] {
+  if (!plan.approvedAt) return [];
+  const startedAt = Date.parse(plan.approvedAt);
+  const elapsed = Math.max(0, (now.getTime() - startedAt) / 1000);
+  const out: AuditEntry[] = [];
+  for (const a of plan.actions) {
+    let t = 0;
+    for (const step of stepsForAction(a.kind)) {
+      t += STEP_SECONDS[a.kind]?.[step] ?? 2;
+      if (elapsed < t) break;
+      out.push({
+        projectId: plan.projectId,
+        timestamp: new Date(startedAt + t * 1000).toISOString(),
+        auditId: `sim-${a.resourceId}-${step}`,
+        actor: 'workflow:sleep',
+        action: step,
+        resourceId: a.resourceId,
+        result: 'success',
+        before: null,
+        after: null,
+        details: 'Simulated in demo mode: nothing ran in AWS.',
+      });
+    }
+  }
+  return out;
 }

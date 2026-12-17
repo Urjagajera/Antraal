@@ -5,6 +5,7 @@ import type {
   DiscoveryRequest,
   DiscoveryResponse,
   GetProjectResponse,
+  ListAuditResponse,
   ListProjectsResponse,
   Plan,
   ProgressResponse,
@@ -23,6 +24,8 @@ export interface AntraalApi {
   approvePlan(projectId: string, planId: string): Promise<ApprovePlanResponse>;
   /** Live sleep progress per resource (CLAUDE.md §10.5). */
   getProgress(projectId: string): Promise<ProgressResponse>;
+  /** Audit log, newest first. Pass the previous page's nextCursor for more. */
+  listAudit(projectId: string, cursor?: string | null): Promise<ListAuditResponse>;
 }
 
 /** An error the UI can show as-is. */

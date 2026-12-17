@@ -89,6 +89,10 @@ export function ProgressPage() {
           <>
             <Link to={`/projects/${projectId}`} className="hover:underline">
               Back to project
+            </Link>{' '}
+            ·{' '}
+            <Link to={`/projects/${projectId}/audit`} className="hover:underline">
+              Audit log
             </Link>
             {progress?.executionArn && !simulated && (
               <>

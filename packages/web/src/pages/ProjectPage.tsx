@@ -46,9 +46,14 @@ export function ProjectPage() {
           </>
         }
         actions={
-          <Button onClick={makePlan} disabled={planning || project.status !== 'awake'}>
-            {planning ? 'Planning…' : 'Plan sleep (dry run)'}
-          </Button>
+          <>
+            <Link to={`/projects/${projectId}/audit`} className="text-sm font-medium text-muted hover:text-ink hover:underline">
+              Audit log
+            </Link>
+            <Button onClick={makePlan} disabled={planning || project.status !== 'awake'}>
+              {planning ? 'Planning…' : 'Plan sleep (dry run)'}
+            </Button>
+          </>
         }
       />
 

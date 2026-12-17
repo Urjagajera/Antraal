@@ -57,6 +57,12 @@ describe('mock API', () => {
     expect(p.projectStatus).toBe('sleeping');
     expect(p.resources.every((r) => r.status === 'succeeded' && r.step === 'delete')).toBe(true);
     expect((await a.getProject(projectId)).latestPlan?.state).toBe('completed');
+
+    const { entries, nextCursor } = await a.listAudit(projectId);
+    expect(nextCursor).toBeNull();
+    expect(entries.at(-1)?.action).toBe('CreateProject'); // oldest last
+    expect(entries.map((e) => e.action)).toEqual(expect.arrayContaining(['CreatePlan', 'ApprovePlan', 'create-restore-point', 'delete']));
+    expect(entries.filter((e) => e.actor === 'workflow:sleep').every((e) => e.details?.includes('Simulated'))).toBe(true);
   });
 
   it('validates input and reports missing items', async () => {

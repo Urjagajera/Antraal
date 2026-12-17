@@ -40,5 +40,7 @@ export function createHttpApi(baseUrl: string, getToken: () => Promise<string | 
       (await call<{ plan: import('@antraal/core').Plan }>('GET', `/projects/${p(projectId)}/plans/${p(planId)}`)).plan,
     approvePlan: (projectId, planId) => call('POST', `/projects/${p(projectId)}/plans/${p(planId)}/approve`, {}),
     getProgress: (projectId) => call('GET', `/projects/${p(projectId)}/progress`),
+    listAudit: (projectId, cursor) =>
+      call('GET', `/projects/${p(projectId)}/audit${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
   };
 }

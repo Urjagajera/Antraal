@@ -1,15 +1,17 @@
 import {
+  appUrlFor,
   approvePlan as approveDraft,
   buildPlan,
   estimateMonthlyCost,
   sumCosts,
+  type AuditEntry,
   type DiscoveryResponse,
   type Plan,
   type Project,
   type ProjectSummary,
   type Resource,
 } from '@antraal/core';
-import { simulateSleepProgress } from './simulate';
+import { simulateSleepProgress, simulatedStepAudits } from './simulate';
 import { ApiRequestError, type AntraalApi } from './types';
 
 /**
@@ -22,6 +24,8 @@ interface MockState {
   projects: Project[];
   resources: Resource[];
   plans: Plan[];
+  /** Optional so demo data saved before the audit log existed still loads. */
+  audit?: AuditEntry[];
 }
 
 export interface KeyValueStore {
@@ -30,6 +34,7 @@ export interface KeyValueStore {
 }
 
 const STORAGE_KEY = 'antraal.mock.v1';
+const AUDIT_PAGE = 50;
 
 /** Marks a demo-mode run; the UI shows it as simulated. */
 export const SIMULATED_EXECUTION = 'demo:simulated-sleep';
@@ -119,6 +124,21 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
   const wait = <T>(value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), delayMs));
   const notFound = (what: string) => new ApiRequestError(`${what} not found`, 404, 'not-found');
 
+  const audit = (s: MockState, projectId: string, action: string, after: unknown, details: string | null = null) => {
+    (s.audit ??= []).push({
+      projectId,
+      timestamp: now().toISOString(),
+      auditId: newId(),
+      actor: 'user:mock',
+      action,
+      resourceId: null,
+      result: 'success',
+      before: null,
+      after,
+      details,
+    });
+  };
+
   const latestPlan = (s: MockState, projectId: string) =>
     s.plans.filter((p) => p.projectId === projectId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 
@@ -164,6 +184,8 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
       const s = load();
       const projectId = newId();
       const ts = now().toISOString();
+      const instances = request.resources.filter((r) => r.details.kind === 'ec2-instance');
+      const publicIp = instances.length === 1 && instances[0]!.details.kind === 'ec2-instance' ? instances[0]!.details.publicIp : null;
       s.projects.push({
         projectId,
         name: request.name.trim(),
@@ -173,7 +195,7 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
         appPath: request.appPath,
         healthCheckPort: request.healthCheckPort,
         healthCheckPath: request.healthCheckPath,
-        currentAppUrl: null,
+        currentAppUrl: publicIp ? appUrlFor(request, publicIp) : null,
         activePlanId: null,
         autoSleepHours: null,
         lastVisitAt: null,
@@ -182,6 +204,7 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
         updatedAt: ts,
       });
       s.resources.push(...request.resources.map((r) => ({ ...r, projectId })));
+      audit(s, projectId, 'CreateProject', { name: request.name.trim(), resourceCount: request.resources.length });
       save(s);
       return wait({ projectId });
     },
@@ -196,6 +219,7 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
         now: now().toISOString(),
       });
       s.plans.push(plan);
+      audit(s, projectId, 'CreatePlan', { planId: plan.planId, actions: plan.actions.length, dryRun: true }, 'Dry run: nothing was changed.');
       save(s);
       return wait({ plan });
     },
@@ -224,6 +248,7 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
         project.activePlanId = planId;
         project.updatedAt = now().toISOString();
       }
+      audit(s, projectId, 'ApprovePlan', { state: 'executing', executionArn: SIMULATED_EXECUTION }, 'Demo mode: the sleep is simulated.');
       save(s);
       return wait({ plan: executing, executionArn: SIMULATED_EXECUTION });
     },
@@ -250,6 +275,21 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
         executionStatus: sim.done ? 'SUCCEEDED' : 'RUNNING',
         resources: sim.resources,
       });
+    },
+
+    async listAudit(projectId, cursor) {
+      const s = load();
+      if (!s.projects.some((p) => p.projectId === projectId)) throw notFound('Project');
+      const simulated = s.plans
+        .filter((p) => p.projectId === projectId && p.executionArn === SIMULATED_EXECUTION)
+        .flatMap((p) => simulatedStepAudits(p, now()));
+      // Oldest first by time (stable sort keeps write order for equal times), then newest first.
+      const all = [...(s.audit ?? []).filter((a) => a.projectId === projectId), ...simulated]
+        .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+        .reverse();
+      const start = cursor ? Number(cursor) || 0 : 0;
+      const entries = all.slice(start, start + AUDIT_PAGE);
+      return wait({ entries, nextCursor: start + AUDIT_PAGE < all.length ? String(start + AUDIT_PAGE) : null });
     },
   };
 }

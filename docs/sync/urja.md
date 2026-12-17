@@ -13,7 +13,9 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Dec 17: `packages/web` **React dashboard** (Vite + Tailwind), demo mode with sample data: Projects list, New project (discovery + review), Project detail, Sleep plan (dry run + approve). `npm run dev` → http://localhost:5173
 - Dec 17: **wake-link Lambda + public wake page** (`packages/functions/src/wake-link/handler.ts`, export `handler`): `GET /w/{projectId}` and `GET /w/{projectId}/status`, wake lock, one wake per project, audit entries.
 - Dec 17: dashboard **progress page** (`/projects/:id/progress`), polls `GET /projects/{id}/progress`; simulated in demo mode.
-- 106 unit tests passing, typecheck clean, `npm run build:web` builds `packages/web/dist`.
+- Dec 17: **projects Lambda** (`packages/functions/src/projects/handler.ts`) and **planner Lambda** (`packages/functions/src/planner/handler.ts`), both with a DynamoDB repo (`lib/repo.ts`).
+- Dec 17: dashboard **audit log page** (`/projects/:id/audit`), paged, newest first.
+- 120 unit tests passing, typecheck clean, `npm run build:web` builds `packages/web/dist`.
 
 ## How Krisha's workflows should use core
 **Sleep (per EC2 instance)**
@@ -45,7 +47,10 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - **Wake-link Lambda in CDK**: entry `packages/functions/src/wake-link/handler.ts`, export `handler`, routes `GET /w/{projectId}` and `GET /w/{projectId}/status` with **no authorizer** (public). Env `TABLE_NAME`, `WAKE_STATE_MACHINE_ARN`. IAM: `dynamodb:GetItem/PutItem/UpdateItem/DeleteItem` on the table, `states:StartExecution` on WakeProject.
 - **WakeProject state machine contract**: input `{ projectId, lockAcquiredAt }`. On success set the project item `status='awake'`, `currentAppUrl='<scheme>://<new public DNS>:<port><appPath>'`; on failure `status='error'`, `errorMessage='<plain sentence for the visitor>'`. Always release the lock with `releaseWakeLockParams(table, projectId, lockAcquiredAt)`.
 - **Item layout**: every item is `{ PK, SK, entity, ...fields of the core type }` (see `packages/functions/src/lib/db.ts`).
-- **Progress**: the sleep workflow should write an audit entry per step with `resourceId` and `action` = one of `SLEEP_STEPS` (`save-config`, `create-restore-point`, `restore-point-ready`, `delete`) so the progress API can show it. I will write the `GET /projects/{id}/progress` Lambda next and read those entries.
+- **Progress**: the sleep workflow must write one audit entry per finished step with `actor: 'workflow:sleep'`, `resourceId`, `action` = one of `SLEEP_STEPS` (`save-config`, `create-restore-point`, `restore-point-ready`, `delete`), `result` success/failure/skipped and a plain-sentence `details` on failure. The progress route reads these entries after `plan.approvedAt`.
+- **Projects Lambda in CDK**: entry `packages/functions/src/projects/handler.ts`, export `handler`, JWT authorizer. Routes `GET /projects`, `POST /projects`, `GET /projects/{projectId}`, `GET /projects/{projectId}/audit`, `GET /projects/{projectId}/progress`. Env `TABLE_NAME`. IAM: `dynamodb:Scan/Query/GetItem/PutItem/BatchWriteItem` on the table, `states:DescribeExecution` on SleepProject executions.
+- **Planner Lambda in CDK**: entry `packages/functions/src/planner/handler.ts`, export `handler`, JWT authorizer. Routes `POST /projects/{projectId}/plans`, `GET /projects/{projectId}/plans/{planId}`, `POST /projects/{projectId}/plans/{planId}/approve`. Env `TABLE_NAME`, `SLEEP_STATE_MACHINE_ARN`. IAM: `dynamodb:Query/GetItem/PutItem/UpdateItem` on the table, `states:StartExecution` on SleepProject.
+- **SleepProject contract**: input `{ projectId, planId }`, execution name `sleep-<projectId>-<planId>`. On start the plan is `executing` and the project `sleeping-in-progress`. Re-read the plan from DynamoDB and call `assertDestructiveActionAllowed` before every delete. At the end set the plan `completed` / `partially-failed` / `failed` and the project `sleeping` (or `error` + `errorMessage`).
 - **Dashboard hosting**: `npm run build:web` → upload `packages/web/dist` to the S3 bucket behind CloudFront; set `VITE_API_URL` to the API base URL at build time. CloudFront needs SPA fallback (403/404 → `/index.html`, 200).
 - A look at `src/api.ts` routes and the manifest types; tell me in `ask:urja` issues if anything doesn't fit the real AWS responses.
 - After `AntraalCore` deploy: API base URL, Cognito user pool ID + app client ID (in `docs/sync/krisha.md`).
@@ -54,5 +59,5 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Fill the 13 prices in `packages/core/pricing/ap-south-1.json` using `docs/pricing-checklist.md`, then `npm run check:prices`.
 
 ## Next
-- Handlers: projects (create/list/get), planner (create/approve plan), progress Lambdas.
-- Dashboard: Audit log page; Cognito sign-in once the user pool exists.
+- Dashboard: Cognito sign-in once the user pool exists (need the pool ID + client ID).
+- Wake-from-dashboard button and auto-sleep settings only if time allows.

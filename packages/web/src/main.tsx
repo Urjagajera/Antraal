@@ -1,0 +1,28 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { RouterProvider, createBrowserRouter } from 'react-router-dom';
+import './index.css';
+import { Layout } from './components/Layout';
+import { NewProjectPage } from './pages/NewProjectPage';
+import { PlanPage } from './pages/PlanPage';
+import { ProjectPage } from './pages/ProjectPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { path: '/', element: <ProjectsPage /> },
+      { path: '/projects/new', element: <NewProjectPage /> },
+      { path: '/projects/:projectId', element: <ProjectPage /> },
+      { path: '/projects/:projectId/plans/:planId', element: <PlanPage /> },
+      { path: '*', element: <p className="text-sm text-muted">Page not found.</p> },
+    ],
+  },
+]);
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <RouterProvider router={router} />
+  </StrictMode>,
+);

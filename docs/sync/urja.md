@@ -9,7 +9,9 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Dec 17: `planner.ts` (`buildPlan`, dry-run plan), `safety.ts` (`assertDestructiveActionAllowed`, `approvePlan`), `wakeLock.ts` (DynamoDB params).
 - Dec 17: `manifest.ts`: `buildEc2Manifest`, `buildEbsManifest`, `buildEipManifest`, `toManifestRecord`, `manifestS3Key`, `volumesToDeleteWithInstance`, `buildRunInstancesInput`.
 - Dec 17: price table has official source links; `docs/pricing-checklist.md`; `npm run check:prices` lists missing prices (13 missing, all still `null`, waiting for a person to fill them).
-- 62 unit tests passing, typecheck clean.
+- Dec 17: `packages/functions` + **discovery Lambda** (`src/discovery/handler.ts`, export `handler`): POST /discovery, stack / tag / CloudTrail sources, read-only, 29 tests with mocked SDK.
+- Dec 17: `packages/web` **React dashboard** (Vite + Tailwind), demo mode with sample data: Projects list, New project (discovery + review), Project detail, Sleep plan (dry run + approve). `npm run dev` → http://localhost:5173
+- 94 unit tests passing, typecheck clean, `npm run build:web` builds `packages/web/dist`.
 
 ## How Krisha's workflows should use core
 **Sleep (per EC2 instance)**
@@ -35,6 +37,10 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Root `package.json` workspaces only lists `packages/*`. **Krisha: add `"infra"` and `"demo"` when you create those folders.**
 
 ## Need from Krisha
+- **Discovery Lambda in CDK**: entry `packages/functions/src/discovery/handler.ts`, export `handler`, Node 22, esbuild (NodejsFunction), timeout ~60 s (CloudTrail lookups are slow), route `POST /discovery` with the Cognito JWT authorizer.
+  IAM (read-only): `cloudformation:DescribeStacks`, `cloudformation:ListStackResources`, `tag:GetResources`, `cloudtrail:LookupEvents`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:DescribeAddresses`.
+- **Tag every Antraal resource `antraal:system=true`** (e.g. `Tags.of(app).add(...)` in CDK) so discovery skips them.
+- **Dashboard hosting**: `npm run build:web` → upload `packages/web/dist` to the S3 bucket behind CloudFront; set `VITE_API_URL` to the API base URL at build time. CloudFront needs SPA fallback (403/404 → `/index.html`, 200).
 - A look at `src/api.ts` routes and the manifest types; tell me in `ask:urja` issues if anything doesn't fit the real AWS responses.
 - After `AntraalCore` deploy: API base URL, Cognito user pool ID + app client ID (in `docs/sync/krisha.md`).
 
@@ -42,5 +48,6 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Fill the 13 prices in `packages/core/pricing/ap-south-1.json` using `docs/pricing-checklist.md`, then `npm run check:prices`.
 
 ## Next
-- Discovery handler (`packages/functions`, mocked AWS SDK tests).
-- React + Vite dashboard scaffold with a mock API.
+- Dashboard: Cognito sign-in (once the user pool exists), Live progress page, Audit log page.
+- Handlers: projects (create/list/get) and planner (create/approve plan) Lambdas.
+- Public wake page HTML for the wake-link Lambda.

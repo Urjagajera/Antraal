@@ -10,8 +10,10 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/functions --noEmit",
-    "check:prices": "node scripts/check-prices.mjs"
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/functions --noEmit && tsc -p packages/web --noEmit",
+    "check:prices": "node scripts/check-prices.mjs",
+    "dev": "npm run dev -w @antraal/web",
+    "build:web": "npm run build -w @antraal/web"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

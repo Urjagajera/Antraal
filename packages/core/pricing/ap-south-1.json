@@ -1,11 +1,11 @@
 {
-  "_readme": "Estimated prices for ap-south-1 (Mumbai), in USD. Do not invent prices: every null must be filled in by a human from the official AWS pricing pages, with the source URL and the date checked. The UI always labels costs as 'estimated'.",
+  "_readme": "Estimated prices for ap-south-1 (Mumbai), in USD. Do not invent prices: every null must be filled in by a human from the official AWS page in 'source' (steps: docs/pricing-checklist.md). Set 'checkedAt' to the date you checked. Run `npm run check:prices` to see what is still missing. The UI always labels costs as 'estimated'.",
   "region": "ap-south-1",
   "currency": "USD",
   "checkedAt": null,
   "ec2": {
     "_todo": "TODO: verify from aws.amazon.com/ec2/pricing/on-demand/ (Linux, ap-south-1). Price per hour per instance type.",
-    "source": null,
+    "source": "https://aws.amazon.com/ec2/pricing/on-demand/",
     "onDemandHourly": {
       "t2.micro": null,
       "t3.micro": null,
@@ -16,7 +16,7 @@
   },
   "ebs": {
     "_todo": "TODO: verify from aws.amazon.com/ebs/pricing/ (ap-south-1). Price per GB-month.",
-    "source": null,
+    "source": "https://aws.amazon.com/ebs/pricing/",
     "gbMonth": {
       "gp3": null,
       "gp2": null
@@ -25,12 +25,12 @@
   },
   "publicIpv4": {
     "_todo": "TODO: verify from aws.amazon.com/vpc/pricing/ (Public IPv4 address). Price per hour; applies to in-use and idle Elastic IPs and to auto-assigned public IPs.",
-    "source": null,
+    "source": "https://aws.amazon.com/vpc/pricing/",
     "hourly": null
   },
   "rds": {
     "_todo": "TODO (stretch, only if RDS is attempted): verify from aws.amazon.com/rds/pricing/. Price per hour per instance class, plus storage and snapshot per GB-month.",
-    "source": null,
+    "source": "https://aws.amazon.com/rds/pricing/",
     "onDemandHourly": {
       "db.t3.micro": null,
       "db.t4g.micro": null
@@ -40,12 +40,12 @@
   },
   "natGateway": {
     "_todo": "TODO: verify from aws.amazon.com/vpc/pricing/ (NAT Gateway). Price per hour (data processing not estimated).",
-    "source": null,
+    "source": "https://aws.amazon.com/vpc/pricing/",
     "hourly": null
   },
   "loadBalancer": {
     "_todo": "TODO: verify from aws.amazon.com/elasticloadbalancing/pricing/. Price per hour for an ALB (LCU usage not estimated).",
-    "source": null,
+    "source": "https://aws.amazon.com/elasticloadbalancing/pricing/",
     "albHourly": null,
     "nlbHourly": null
   }

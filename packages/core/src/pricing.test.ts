@@ -73,8 +73,26 @@ describe('estimateMonthlyCost', () => {
     expect(estimateMonthlyCost({ type: 'unsupported', details: generic }, FAKE)).toBeNull();
   });
 
-  it('the real price table has no invented prices yet', () => {
-    expect(estimateMonthlyCost(ec2(null), AP_SOUTH_1_PRICES)).toBeNull();
+  it('the real price table only holds null (not filled yet) or non-negative numbers, each with a source', () => {
+    const bad: string[] = [];
+    const walk = (node: Record<string, unknown>, path: string) => {
+      for (const [k, v] of Object.entries(node)) {
+        if (k.startsWith('_') || ['source', 'region', 'currency', 'checkedAt'].includes(k)) continue;
+        const p = `${path}.${k}`;
+        if (v !== null && typeof v === 'object') walk(v as Record<string, unknown>, p);
+        else if (v !== null && (typeof v !== 'number' || v < 0 || !Number.isFinite(v))) bad.push(`${p}=${String(v)}`);
+      }
+    };
+    walk(AP_SOUTH_1_PRICES as unknown as Record<string, unknown>, 'prices');
+    expect(bad).toEqual([]);
+    for (const section of ['ec2', 'ebs', 'publicIpv4', 'natGateway', 'loadBalancer'] as const) {
+      expect((AP_SOUTH_1_PRICES as unknown as Record<string, { source: string }>)[section]!.source).toMatch(/^https:\/\/aws\.amazon\.com\//);
+    }
+  });
+
+  it('with the real table, an estimate is either null (price missing) or a number', () => {
+    const v = estimateMonthlyCost(ec2(null), AP_SOUTH_1_PRICES);
+    expect(v === null || typeof v === 'number').toBe(true);
   });
 });
 

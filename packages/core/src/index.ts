@@ -9,3 +9,4 @@ export * from './manifest';
 export * from './steps';
 export * from './safety';
 export * from './wakeLock';
+export * from './appUrl';

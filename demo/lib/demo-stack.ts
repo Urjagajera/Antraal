@@ -6,15 +6,10 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import type { Construct } from 'constructs';
+import { DEMO_APP_PORT, DEMO_HEALTH_CHECK_PATH, DEMO_TAG_KEY, DEMO_TAG_VALUE } from './constants';
 import { guestbookUserData } from './user-data';
 
-/** Every demo resource carries this tag, so discovery can find the project by tag too. */
-export const DEMO_TAG_KEY = 'project';
-export const DEMO_TAG_VALUE = 'antraal-demo';
-
-/** What to enter in Antraal's "create project" form for this app. */
-export const DEMO_APP_PORT = 80;
-export const DEMO_HEALTH_CHECK_PATH = '/health';
+export { DEMO_APP_PORT, DEMO_HEALTH_CHECK_PATH, DEMO_TAG_KEY, DEMO_TAG_VALUE } from './constants';
 
 function appFile(name: string): string {
   return readFileSync(fileURLToPath(new URL(`../app/${name}`, import.meta.url)), 'utf8');

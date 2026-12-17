@@ -13,3 +13,6 @@ Thumbs.db
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# Spike reports (account-specific IDs, keep out of git)
+demo/scripts/out/

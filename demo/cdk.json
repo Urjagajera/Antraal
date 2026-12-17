@@ -1,9 +1,14 @@
 {
   "app": "npx tsx bin/demo.ts",
   "watch": {
-    "include": ["bin/**", "lib/**", "app/**"]
+    "include": [
+      "bin/**",
+      "lib/**",
+      "app/**"
+    ]
   },
   "context": {
-    "@aws-cdk/core:checkSecretUsage": true
+    "@aws-cdk/core:checkSecretUsage": true,
+    "cli-telemetry": false
   }
 }

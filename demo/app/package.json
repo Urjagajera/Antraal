@@ -1,0 +1,12 @@
+{
+  "name": "campus-guestbook",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Antraal demo app. Installed on the EC2 instance by user data.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1192.0",
+    "@aws-sdk/lib-dynamodb": "^3.1192.0"
+  }
+}

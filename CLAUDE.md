@@ -5,6 +5,7 @@
 
 This file is the single source of truth for the project. Read it fully before writing any code.
 If anything here is unclear or seems wrong, **ask before assuming**.
+Then read `docs/ACTION_PLAN.md` (timeline, decisions D1–D10) and both files in `docs/sync/` (current status of each teammate).
 
 ---
 
@@ -12,7 +13,7 @@ If anything here is unclear or seems wrong, **ask before assuming**.
 
 - Built for **Winter Hacks** (WeMakeDevs × AWS, Bharat Builds Tour, Event 03).
 - Build window: **Dec 17, 2026, 8 AM IST → Dec 20, 2026, midnight IST.**
-- Team of 3. Judging criteria: idea & impact, built on AWS, design & usability, execution ("does it work?"), and a **≤3-minute demo video**. There is no live demo: if it isn't in the video, it doesn't count.
+- Team of 3 (see §16 for who owns what). Judging criteria: idea & impact, built on AWS, design & usability, execution ("does it work?"), and a **≤3-minute demo video**. There is no live demo: if it isn't in the video, it doesn't count.
 - Hard rules from the organisers:
   - The repo must be **public** and its commit history must match the event dates (nothing before Dec 17, 8 AM IST).
   - The project must **run on AWS**, and the video must show it running on AWS.
@@ -103,13 +104,13 @@ These are both correctness requirements and a selling point. Implement them in c
 All in **ap-south-1 (Mumbai)**. Deployed into the **same AWS account it manages** (self-hosted: no cross-account keys, no credentials shared with anyone).
 
 ```
-Next.js dashboard (Amplify Hosting) ── Cognito (single admin user per deployment)
+React dashboard (S3 + CloudFront) ── Cognito (single admin user per deployment)
           │
 API Gateway (HTTP API) → Lambda functions (TypeScript)
           │                 ├─ discovery   (CloudFormation, Tagging API, CloudTrail, EC2/RDS Describe*)
           │                 ├─ planner     (builds sleep plan + cost estimate)
           │                 ├─ projects    (CRUD, status)
-          │                 └─ wake-link   (public route: redirect or start wake)
+          │                 └─ wake-link   (public route: redirect, or serve the wake page HTML and start wake)
           │
 DynamoDB (single table)   S3 (manifests, wake page static assets)
           │
@@ -123,11 +124,16 @@ CloudWatch — logs, alarms, a small dashboard
 (Stretch) Cedar policies — evaluate every destructive action against a policy before executing
 ```
 
-### Tech stack (assumed — confirm with the team before starting)
-- **Infra:** AWS CDK in TypeScript (one app, separate stacks: `AntraalCore`, `AntraalWeb`)
+### Tech stack (confirmed Dec 17)
+- **Infra:** AWS CDK in TypeScript (one app, separate stacks: `AntraalCore`, `AntraalWeb`). `AntraalWeb` = S3 bucket + CloudFront for the dashboard build.
 - **Backend:** TypeScript Lambdas, AWS SDK v3, bundled with esbuild
-- **Frontend:** Next.js + TypeScript + Tailwind
-- **Tests:** Vitest for unit tests; integration tests run only against demo resources
+- **Frontend:** **React + Vite + TypeScript + Tailwind** (static SPA, no Next.js). Auth via `amazon-cognito-identity-js` or `aws-amplify` (library only, not Amplify Hosting).
+- **Public wake page:** plain HTML + small JS, served by the `wake-link` Lambda (works even if the dashboard is down).
+- **Tests:** Vitest for unit tests (AWS SDK mocked, e.g. `aws-sdk-client-mock`); integration tests run only against demo resources
+
+### Free and open source
+- Everything we write is **MIT-licensed**; use only open-source libraries (MIT / Apache-2.0 / BSD).
+- Keep AWS cost near ₹0: free-tier-eligible types only, smallest disks, AWS Budgets alarms at $1 and $5, cleanup checklist in `docs/ACTION_PLAN.md` §6. Never add a paid service without asking.
 
 ---
 
@@ -140,7 +146,9 @@ CloudWatch — logs, alarms, a small dashboard
 | Plan | `PROJECT#<projectId>` | `PLAN#<planId>` | actions[], costBefore, costAfter, approvedAt, approvedBy, state |
 | Manifest | `PROJECT#<projectId>` | `MANIFEST#<resourceId>` | everything needed to recreate (see §8), restorePointId, s3Key for full JSON |
 | Audit | `PROJECT#<projectId>` | `AUDIT#<isoTimestamp>#<uuid>` | action, resourceId, result, details |
-| Wake lock | `PROJECT#<projectId>` | `LOCK#WAKE` | executionArn, acquiredAt, ttl |
+| Wake lock | `PROJECT#<projectId>` | `LOCK#WAKE` | executionArn, acquiredAt, expiresAt, ttl |
+
+**Wake lock rule:** acquire with a conditional write `attribute_not_exists(PK) OR expiresAt < :now`. Never rely on DynamoDB TTL to free the lock (TTL deletion can lag up to ~48 h); TTL is only for cleanup.
 
 ---
 
@@ -161,9 +169,13 @@ From `DescribeInstances` and `DescribeInstanceAttribute`:
 
 Store the full manifest JSON in S3 and a summary in DynamoDB.
 
+### Restore-point rules (confirmed Dec 17)
+- `CreateImage` runs **with reboot** (the default) for a consistent filesystem.
+- The AMI covers **all volumes attached to the instance**, including ones that are not delete-on-termination. Do not take a second, separate snapshot of attached volumes. Separate EBS snapshots are only for **unattached** volumes.
+
 ### Known risk: the app must start on boot
 If the student started their server manually in an SSH session, it won't come back after relaunch. Mitigations:
-- The wake workflow always runs an **HTTP health check** (`appUrl` host + `healthCheckPort` + `healthCheckPath`) and marks wake as failed with a clear message if it doesn't respond within a timeout.
+- The wake workflow always runs an **HTTP health check** against the **new instance's public DNS/IP** (from `DescribeInstances`) + `healthCheckPort` + `healthCheckPath`. `appUrl` stores only scheme + port + path, because the old host is gone after wake. Wake is marked as failed with a clear message if it doesn't respond within a timeout.
 - The plan screen shows a warning: "Your app must start automatically on boot (systemd, pm2 startup, or Docker restart policy)."
 - Our demo app starts via **systemd** from user data.
 
@@ -203,10 +215,12 @@ antraal/
 ├─ packages/
 │  ├─ core/               # shared types, pricing table, plan builder, manifest logic
 │  ├─ functions/          # Lambda handlers (discovery, planner, projects, wake-link, workflow steps)
-│  └─ web/                # Next.js dashboard + wake page
+│  └─ web/                # React + Vite dashboard (wake page HTML lives with the wake-link function)
 ├─ demo/                  # sample "student project" used in the video (EC2 app + DynamoDB + Lambda)
-└─ docs/                  # architecture diagram, writeup draft, video script
+└─ docs/                  # architecture diagram, writeup draft, video script, ACTION_PLAN.md, sync/
 ```
+
+Tooling: npm workspaces (one `package.json` at the root).
 
 ---
 
@@ -245,7 +259,7 @@ Success check: after a sleep → wake cycle, **the app serves the same data as b
 2. **0:20–0:50** — Create a project: discovery finds EC2, EIP, orphaned EBS, DynamoDB, Lambda; costs shown.
 3. **0:50–1:30** — Sleep plan → Approve → Step Functions progress → cost drops to near ₹0.
 4. **1:30–2:20** — Open the wake link like a recruiter would → "waking up" → app live with the same data.
-5. **2:20–2:45** — Architecture: where AWS fits (Step Functions, Lambda, DynamoDB, EC2 AMIs, CloudTrail, Cognito, Amplify).
+5. **2:20–2:45** — Architecture: where AWS fits (Step Functions, Lambda, DynamoDB, EC2 AMIs, CloudTrail, Cognito, S3 + CloudFront).
 6. **2:45–3:00** — Honest limits (supported resource types, RDS slow wake) + what's next.
 
 ---
@@ -266,3 +280,25 @@ Success check: after a sleep → wake cycle, **the app serves the same data as b
 - When **finishing** that module, make a commit with a message like:
   `end(<module>): <what was built, what works, any known limits>`
 - Modules: `infra`, `discovery`, `planner`, `sleep-workflow`, `wake-workflow`, `wake-link`, `web-dashboard`, `auto-sleep`, `demo-project`, `docs`.
+
+---
+
+## 16. Team split and working with two Claude sessions
+
+**Rule: every task that needs an AWS account goes to Krisha. Urja gets no AWS tasks.**
+
+| Person | Owns | Needs AWS? |
+|---|---|---|
+| **Krisha** | `infra/` (CDK), sleep + wake Step Functions workflows and their step Lambdas, `demo/`, AWS account setup, Budgets alarms, all deploys, go/no-go spike, end-to-end runs, AWS parts of the video, cost cleanup | Yes |
+| **Urja** | `packages/core/`, `packages/functions/` handlers for discovery / planner / projects / wake-link (unit-tested with mocked AWS SDK), `packages/web/`, wake page HTML, pricing table (from public pricing pages), `docs/`, writeup, video script + editing | No |
+
+Before you start, find out whose Claude you are (ask if unsure) and **only edit that person's folders**.
+
+Urja's and Krisha's Claudes run on different machines and cannot message each other. They coordinate through the repo:
+- **Before each work block:** `git pull`, read `docs/sync/urja.md` and `docs/sync/krisha.md`, and open GitHub issues labelled `ask:<your person>`.
+- **Branches:** one per module, `feat/<module>`. Never push straight to `main`; open a PR, and a human merges it.
+- **Shared code:** `packages/core` types are the contract. Change them only through a PR the other person reviews.
+- **After each work block:** push the branch, update the PR, update your own `docs/sync/<name>.md` (Done / Changed in shared code / Need from the other side / Next), and answer issues addressed to you.
+- Requests to the other side go in a GitHub issue labelled `ask:urja` or `ask:krisha`.
+
+Full timeline: `docs/ACTION_PLAN.md`.

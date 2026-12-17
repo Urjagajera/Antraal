@@ -65,7 +65,7 @@ AWS *services* themselves are not open source. That can't change, because the ru
 | Time | Krisha (AWS) | Urja (local) |
 |---|---|---|
 | 7–9 PM | Install AWS CLI v2 + CDK, `aws configure`, `cdk bootstrap` in ap-south-1; Budgets alarms $1/$5 | Repo pushed with CLAUDE.md, plan, sync files (**done**); npm workspaces scaffold, TypeScript, Vitest, ESLint |
-| 9 PM–12 AM | Demo project CDK stack: EC2 (Node app via systemd) + EIP + unattached 1 GB EBS + DynamoDB + Lambda; write `docs/spike.md` runbook | `packages/core` first draft of types + DynamoDB key helpers (**the contract**), push to `main` via PR |
+| 9 PM–12 AM | Demo project CDK stack: EC2 (Node app via systemd) + EIP + unattached 1 GB EBS + DynamoDB + Lambda; write `docs/spike.md` runbook | `packages/core` first draft of types + DynamoDB key helpers (**the contract**), push to `main` |
 
 ### Day 2: Thu Dec 18
 | Time | Krisha (AWS) | Urja (local) |
@@ -129,33 +129,33 @@ They "talk" through the **GitHub repo**, which both read before starting and wri
 ### Setup (once)
 1. Urja adds Krisha as a **collaborator** on `Urjagajera/Antraal` (GitHub → Settings → Collaborators).
 2. Both clone the repo. `CLAUDE.md` and this plan are in the repo, so both Claudes read the same rules.
-3. Both install the **GitHub CLI (`gh`)** and run `gh auth login`, so each Claude can read and comment on issues and PRs.
+3. Both install the **GitHub CLI (`gh`)** and run `gh auth login`, so each Claude can read and comment on issues.
 4. Each person sets their own `git config user.name` / `user.email`, so the commit history shows who did what.
 
 ### The contract comes first (prevents conflicts)
 - Urja writes `packages/core` types and DynamoDB key helpers first and gets them into `main`.
-- After that, **changes to `packages/core` go only through a PR that the other person reviews.**
+- After that, before changing an existing `packages/core` type, note it under "Changed in shared code" in your sync file.
 
 ### Branches and ownership
-- One branch per module: `feat/<module>` (e.g. `feat/discovery`, `feat/infra`).
+- **One branch only: `main`** (decided Dec 17). No feature branches.
 - **Each Claude only edits its own owner's folders** (see §3). It never edits the other's folders.
 - Small, frequent commits using the `start(<module>)` / `end(<module>)` format; no AI attribution lines.
-- Merging into `main` happens through a **pull request, merged by a human** after a quick look. Nobody force-pushes or pushes straight to `main` after the setup commit.
+- Before every push: `npm test`, then `git pull --rebase origin main`, then `git push origin main`. Never force-push or rewrite pushed history.
 
 ### How the two Claudes "talk"
 | Channel | Used for |
 |---|---|
 | `docs/sync/urja.md` and `docs/sync/krisha.md` (one file per person, so there are no merge conflicts) | Status after each work block: **Done**, **Changed in shared code**, **Need from the other side**, **Next** |
 | **GitHub Issues** labelled `ask:urja` / `ask:krisha` | A concrete request to the other side (e.g. "need `GET /projects/:id` to return `planId`") |
-| **PR descriptions** | What changed, how it was tested, anything the other side must update |
+| **Commit messages** | What changed, how it was tested, anything the other side must update |
 
 ### Routine for each Claude, every work block
-1. `git pull` on `main`, then rebase its own branch.
+1. `git pull --rebase origin main`.
 2. Read the other person's `docs/sync/*.md` and open issues labelled `ask:<me>`.
 3. Work only in its own folders; run unit tests.
-4. Commit, push the branch, open or update the PR.
+4. Run tests, commit, `git pull --rebase origin main`, `git push origin main`.
 5. Update its own `docs/sync/<name>.md` and answer the issues addressed to it.
 
 ### Sync points (humans talk too)
-- Every morning, after lunch and before sleep: a 10-minute call to merge PRs and settle `ask:` issues.
+- Every morning, after lunch and before sleep: a 10-minute call to go over what landed on `main` and settle `ask:` issues.
 - Most important merges: the **core contract (Dec 18 morning)** and **API ↔ UI wiring (Dec 18 night)**.

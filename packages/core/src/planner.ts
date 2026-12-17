@@ -136,7 +136,10 @@ function buildAction(r: Resource, ctx: Ctx): PlanAction {
           estCostBefore: before,
           // Its snapshot cost is counted in the instance's AMI.
           estCostAfter: 0,
-          notes: [`Included in the AMI of ${attachedTo}; recreated with the instance on wake.`],
+          notes: [
+            `Included in the AMI of ${attachedTo}; recreated with the instance on wake.`,
+            'Set to be deleted together with the instance (it is already saved in the AMI), so no orphaned volume is left behind.',
+          ],
         };
       }
       if (attachedTo) {

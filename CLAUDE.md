@@ -296,9 +296,9 @@ Before you start, find out whose Claude you are (ask if unsure) and **only edit 
 
 Urja's and Krisha's Claudes run on different machines and cannot message each other. They coordinate through the repo:
 - **Before each work block:** `git pull`, read `docs/sync/urja.md` and `docs/sync/krisha.md`, and open GitHub issues labelled `ask:<your person>`.
-- **Branches:** one per module, `feat/<module>`. Never push straight to `main`; open a PR, and a human merges it.
-- **Shared code:** `packages/core` types are the contract. Change them only through a PR the other person reviews.
-- **After each work block:** push the branch, update the PR, update your own `docs/sync/<name>.md` (Done / Changed in shared code / Need from the other side / Next), and answer issues addressed to you.
+- **One branch only: `main`** (decided Dec 17). Do not create feature branches. Commit small, run `npm test` before committing, then `git pull --rebase origin main` and `git push origin main`. Never force-push, never rewrite pushed history.
+- **Shared code:** `packages/core` types are the contract. Before changing an existing type, write it in your `docs/sync/<name>.md` under "Changed in shared code" so the other side sees it on their next pull.
+- **After each work block:** push to `main`, update your own `docs/sync/<name>.md` (Done / Changed in shared code / Need from the other side / Next), and answer issues addressed to you.
 - Requests to the other side go in a GitHub issue labelled `ask:urja` or `ask:krisha`.
 
 Full timeline: `docs/ACTION_PLAN.md`.

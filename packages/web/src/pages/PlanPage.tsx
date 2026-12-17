@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BOOT_WARNING, type Plan, type PlanAction } from '@antraal/core';
 import { api } from '../api';
 import { Button, Card, Cost, ErrorBox, EstimatedNote, Loading, Mono, Notice, PageHeader, cx } from '../components/ui';
@@ -9,6 +9,7 @@ const DESTRUCTIVE = new Set<PlanAction['kind']>(['ec2-image-and-terminate', 'ebs
 
 export function PlanPage() {
   const { projectId = '', planId = '' } = useParams();
+  const navigate = useNavigate();
   const project = useAsync(() => api.getProject(projectId), [projectId]);
   const planQuery = useAsync(() => api.getPlan(projectId, planId), [projectId, planId]);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -30,6 +31,7 @@ export function PlanPage() {
     try {
       const res = await api.approvePlan(projectId, planId);
       setPlan(res.plan);
+      navigate(`/projects/${projectId}/progress`);
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -58,11 +60,10 @@ export function PlanPage() {
       ) : (
         <Notice tone="deep" title={`Plan ${current.state}`}>
           Approved by <Mono>{current.approvedBy}</Mono> at {current.approvedAt && new Date(current.approvedAt).toLocaleString()}.
-          {api.mode === 'mock'
-            ? ' Demo mode: no workflow runs here. On AWS, approving starts the sleep workflow.'
-            : current.executionArn
-              ? ' The sleep workflow has started.'
-              : null}
+          {api.mode === 'mock' ? ' Demo mode: the sleep is only simulated in your browser.' : current.executionArn ? ' The sleep workflow has started.' : null}{' '}
+          <Link to={`/projects/${projectId}/progress`} className="font-medium underline">
+            See progress
+          </Link>
         </Notice>
       )}
 

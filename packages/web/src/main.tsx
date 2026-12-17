@@ -5,6 +5,7 @@ import './index.css';
 import { Layout } from './components/Layout';
 import { NewProjectPage } from './pages/NewProjectPage';
 import { PlanPage } from './pages/PlanPage';
+import { ProgressPage } from './pages/ProgressPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 
@@ -16,6 +17,7 @@ const router = createBrowserRouter([
       { path: '/projects/new', element: <NewProjectPage /> },
       { path: '/projects/:projectId', element: <ProjectPage /> },
       { path: '/projects/:projectId/plans/:planId', element: <PlanPage /> },
+      { path: '/projects/:projectId/progress', element: <ProgressPage /> },
       { path: '*', element: <p className="text-sm text-muted">Page not found.</p> },
     ],
   },

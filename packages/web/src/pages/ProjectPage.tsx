@@ -74,9 +74,16 @@ export function ProjectPage() {
         <Card className="p-5">
           <div className="text-xs uppercase tracking-wide text-muted">Latest plan</div>
           {latestPlan ? (
-            <Link to={`/projects/${projectId}/plans/${latestPlan.planId}`} className="mt-1 block text-sm font-medium hover:underline">
-              {latestPlan.state === 'draft' ? 'Dry run, not approved' : `Plan ${latestPlan.state}`} →
-            </Link>
+            <>
+              <Link to={`/projects/${projectId}/plans/${latestPlan.planId}`} className="mt-1 block text-sm font-medium hover:underline">
+                {latestPlan.state === 'draft' ? 'Dry run, not approved' : `Plan ${latestPlan.state}`} →
+              </Link>
+              {latestPlan.state !== 'draft' && (
+                <Link to={`/projects/${projectId}/progress`} className="mt-1 block text-sm text-muted hover:underline">
+                  Sleep progress →
+                </Link>
+              )}
+            </>
           ) : (
             <span className="mt-1 block text-sm text-muted">None yet</span>
           )}

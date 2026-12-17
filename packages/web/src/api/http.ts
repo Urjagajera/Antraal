@@ -39,5 +39,6 @@ export function createHttpApi(baseUrl: string, getToken: () => Promise<string | 
     getPlan: async (projectId, planId) =>
       (await call<{ plan: import('@antraal/core').Plan }>('GET', `/projects/${p(projectId)}/plans/${p(planId)}`)).plan,
     approvePlan: (projectId, planId) => call('POST', `/projects/${p(projectId)}/plans/${p(planId)}/approve`, {}),
+    getProgress: (projectId) => call('GET', `/projects/${p(projectId)}/progress`),
   };
 }

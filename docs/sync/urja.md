@@ -11,7 +11,9 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Dec 17: price table has official source links; `docs/pricing-checklist.md`; `npm run check:prices` lists missing prices (13 missing, all still `null`, waiting for a person to fill them).
 - Dec 17: `packages/functions` + **discovery Lambda** (`src/discovery/handler.ts`, export `handler`): POST /discovery, stack / tag / CloudTrail sources, read-only, 29 tests with mocked SDK.
 - Dec 17: `packages/web` **React dashboard** (Vite + Tailwind), demo mode with sample data: Projects list, New project (discovery + review), Project detail, Sleep plan (dry run + approve). `npm run dev` → http://localhost:5173
-- 94 unit tests passing, typecheck clean, `npm run build:web` builds `packages/web/dist`.
+- Dec 17: **wake-link Lambda + public wake page** (`packages/functions/src/wake-link/handler.ts`, export `handler`): `GET /w/{projectId}` and `GET /w/{projectId}/status`, wake lock, one wake per project, audit entries.
+- Dec 17: dashboard **progress page** (`/projects/:id/progress`), polls `GET /projects/{id}/progress`; simulated in demo mode.
+- 106 unit tests passing, typecheck clean, `npm run build:web` builds `packages/web/dist`.
 
 ## How Krisha's workflows should use core
 **Sleep (per EC2 instance)**
@@ -40,6 +42,10 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - **Discovery Lambda in CDK**: entry `packages/functions/src/discovery/handler.ts`, export `handler`, Node 22, esbuild (NodejsFunction), timeout ~60 s (CloudTrail lookups are slow), route `POST /discovery` with the Cognito JWT authorizer.
   IAM (read-only): `cloudformation:DescribeStacks`, `cloudformation:ListStackResources`, `tag:GetResources`, `cloudtrail:LookupEvents`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:DescribeAddresses`.
 - **Tag every Antraal resource `antraal:system=true`** (e.g. `Tags.of(app).add(...)` in CDK) so discovery skips them.
+- **Wake-link Lambda in CDK**: entry `packages/functions/src/wake-link/handler.ts`, export `handler`, routes `GET /w/{projectId}` and `GET /w/{projectId}/status` with **no authorizer** (public). Env `TABLE_NAME`, `WAKE_STATE_MACHINE_ARN`. IAM: `dynamodb:GetItem/PutItem/UpdateItem/DeleteItem` on the table, `states:StartExecution` on WakeProject.
+- **WakeProject state machine contract**: input `{ projectId, lockAcquiredAt }`. On success set the project item `status='awake'`, `currentAppUrl='<scheme>://<new public DNS>:<port><appPath>'`; on failure `status='error'`, `errorMessage='<plain sentence for the visitor>'`. Always release the lock with `releaseWakeLockParams(table, projectId, lockAcquiredAt)`.
+- **Item layout**: every item is `{ PK, SK, entity, ...fields of the core type }` (see `packages/functions/src/lib/db.ts`).
+- **Progress**: the sleep workflow should write an audit entry per step with `resourceId` and `action` = one of `SLEEP_STEPS` (`save-config`, `create-restore-point`, `restore-point-ready`, `delete`) so the progress API can show it. I will write the `GET /projects/{id}/progress` Lambda next and read those entries.
 - **Dashboard hosting**: `npm run build:web` → upload `packages/web/dist` to the S3 bucket behind CloudFront; set `VITE_API_URL` to the API base URL at build time. CloudFront needs SPA fallback (403/404 → `/index.html`, 200).
 - A look at `src/api.ts` routes and the manifest types; tell me in `ask:urja` issues if anything doesn't fit the real AWS responses.
 - After `AntraalCore` deploy: API base URL, Cognito user pool ID + app client ID (in `docs/sync/krisha.md`).
@@ -48,6 +54,5 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Fill the 13 prices in `packages/core/pricing/ap-south-1.json` using `docs/pricing-checklist.md`, then `npm run check:prices`.
 
 ## Next
-- Dashboard: Cognito sign-in (once the user pool exists), Live progress page, Audit log page.
-- Handlers: projects (create/list/get) and planner (create/approve plan) Lambdas.
-- Public wake page HTML for the wake-link Lambda.
+- Handlers: projects (create/list/get), planner (create/approve plan), progress Lambdas.
+- Dashboard: Audit log page; Cognito sign-in once the user pool exists.

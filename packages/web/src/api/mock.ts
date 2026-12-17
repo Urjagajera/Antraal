@@ -9,12 +9,13 @@ import {
   type ProjectSummary,
   type Resource,
 } from '@antraal/core';
+import { simulateSleepProgress } from './simulate';
 import { ApiRequestError, type AntraalApi } from './types';
 
 /**
  * Mock backend for building the UI without AWS. Uses the real core logic (plan builder,
- * approval rules, price table) on a fake "student project". Nothing here touches AWS,
- * and approving a plan does not run anything: the UI says so.
+ * approval rules, price table) on a fake "student project". Nothing here touches AWS.
+ * After approval the sleep is only *simulated* over ~20 seconds; the UI labels it so.
  */
 
 interface MockState {
@@ -29,6 +30,9 @@ export interface KeyValueStore {
 }
 
 const STORAGE_KEY = 'antraal.mock.v1';
+
+/** Marks a demo-mode run; the UI shows it as simulated. */
+export const SIMULATED_EXECUTION = 'demo:simulated-sleep';
 
 /** What discovery returns in mock mode: the demo project from CLAUDE.md §12. */
 export function demoDiscovery(): DiscoveryResponse {
@@ -212,10 +216,40 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
       } catch (e) {
         throw new ApiRequestError((e as Error).message, 409, 'conflict');
       }
-      s.plans[i] = approved;
+      const executing: Plan = { ...approved, state: 'executing', executionArn: SIMULATED_EXECUTION };
+      s.plans[i] = executing;
+      const project = s.projects.find((p) => p.projectId === projectId);
+      if (project) {
+        project.status = 'sleeping-in-progress';
+        project.activePlanId = planId;
+        project.updatedAt = now().toISOString();
+      }
       save(s);
-      // No workflow runs in mock mode: the execution ARN stays empty on purpose.
-      return wait({ plan: approved, executionArn: '' });
+      return wait({ plan: executing, executionArn: SIMULATED_EXECUTION });
+    },
+
+    async getProgress(projectId) {
+      const s = load();
+      const project = s.projects.find((p) => p.projectId === projectId);
+      if (!project) throw notFound('Project');
+      const plan = s.plans.find((p) => p.planId === project.activePlanId);
+      if (!plan || plan.state === 'draft') {
+        return wait({ projectStatus: project.status, executionArn: null, executionStatus: null, resources: [] });
+      }
+      const sim = simulateSleepProgress(plan, now());
+      if (sim.done && plan.state === 'executing') {
+        plan.state = 'completed';
+        project.status = 'sleeping';
+        project.currentAppUrl = null;
+        project.updatedAt = now().toISOString();
+        save(s);
+      }
+      return wait({
+        projectStatus: project.status,
+        executionArn: plan.executionArn,
+        executionStatus: sim.done ? 'SUCCEEDED' : 'RUNNING',
+        resources: sim.resources,
+      });
     },
   };
 }

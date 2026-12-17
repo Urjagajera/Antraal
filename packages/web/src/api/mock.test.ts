@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMockApi, demoDiscovery, type KeyValueStore } from './mock';
+import { SIMULATED_EXECUTION, createMockApi, demoDiscovery, type KeyValueStore } from './mock';
 
 function store(): KeyValueStore {
   const m = new Map<string, string>();
@@ -32,10 +32,31 @@ describe('mock API', () => {
     expect(plan.actions.map((x) => x.kind)).toContain('ec2-image-and-terminate');
 
     const { plan: approved, executionArn } = await a.approvePlan(projectId, plan.planId);
-    expect(approved.state).toBe('approved');
-    expect(executionArn).toBe(''); // nothing runs in mock mode
+    expect(approved).toMatchObject({ state: 'executing', approvedBy: 'user:mock' });
+    expect(executionArn).toBe(SIMULATED_EXECUTION); // simulated, never AWS
     await expect(a.approvePlan(projectId, plan.planId)).rejects.toMatchObject({ status: 409 });
-    expect((await a.getProject(projectId)).latestPlan?.state).toBe('approved');
+    expect((await a.getProject(projectId)).project.status).toBe('sleeping-in-progress');
+  });
+
+  it('simulates sleep progress over time, then marks the project asleep', async () => {
+    let t = new Date('2026-12-18T06:00:00Z');
+    const a = createMockApi({ store: store(), delayMs: 0, now: () => t, newId: () => `id${++n}` });
+    const { projectId } = await a.createProject(request());
+    const { plan } = await a.createPlan(projectId);
+    await a.approvePlan(projectId, plan.planId);
+
+    t = new Date(t.getTime() + 3000);
+    let p = await a.getProgress(projectId);
+    expect(p.executionStatus).toBe('RUNNING');
+    expect(p.resources.map((r) => r.resourceId).sort()).toEqual(['eipalloc-0c0ffee0000000001', 'i-0a1b2c3d4e5f60718', 'vol-0orphan00000000002']);
+    expect(p.resources.find((r) => r.resourceId === 'i-0a1b2c3d4e5f60718')).toMatchObject({ step: 'create-restore-point', status: 'running' });
+
+    t = new Date(t.getTime() + 60_000);
+    p = await a.getProgress(projectId);
+    expect(p.executionStatus).toBe('SUCCEEDED');
+    expect(p.projectStatus).toBe('sleeping');
+    expect(p.resources.every((r) => r.status === 'succeeded' && r.step === 'delete')).toBe(true);
+    expect((await a.getProject(projectId)).latestPlan?.state).toBe('completed');
   });
 
   it('validates input and reports missing items', async () => {

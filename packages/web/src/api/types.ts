@@ -7,6 +7,7 @@ import type {
   GetProjectResponse,
   ListProjectsResponse,
   Plan,
+  ProgressResponse,
 } from '@antraal/core';
 
 /** Everything the dashboard needs from the backend. Two implementations: mock and HTTP. */
@@ -20,6 +21,8 @@ export interface AntraalApi {
   createPlan(projectId: string): Promise<CreatePlanResponse>;
   getPlan(projectId: string, planId: string): Promise<Plan>;
   approvePlan(projectId: string, planId: string): Promise<ApprovePlanResponse>;
+  /** Live sleep progress per resource (CLAUDE.md §10.5). */
+  getProgress(projectId: string): Promise<ProgressResponse>;
 }
 
 /** An error the UI can show as-is. */

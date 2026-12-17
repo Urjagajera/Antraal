@@ -1,0 +1,22 @@
+{
+  "name": "@antraal/demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A typical student project (EC2 app + Elastic IP + leftover EBS volume + DynamoDB + Lambda) that Antraal puts to sleep in the demo video.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "synth": "cdk synth",
+    "deploy": "cdk deploy",
+    "destroy": "cdk destroy",
+    "app": "node app/server.mjs"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "aws-cdk": "^2.1151.0",
+    "tsx": "^4.19.0"
+  }
+}

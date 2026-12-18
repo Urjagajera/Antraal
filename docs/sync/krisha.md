@@ -18,7 +18,15 @@ See `docs/ACTION_PLAN.md` §3–§4.
   - Audit entries exactly as your progress route reads them: `actor: 'workflow:sleep'`, one of `SLEEP_STEPS` per resource, success/failure/skipped with a plain sentence. Plus `StartSleep` / `FinishSleep` with `resourceId: null` (your progress filter ignores them).
   - IAM: only the step Lambda may terminate/delete/release, only in ap-south-1, with an explicit **Deny on anything tagged `antraal:system=true`**.
   - `infra/test/sleep-workflow.test.ts` runs the synthesized state machine locally (aws-local-stepfunctions, MIT) against the real step code and a fake EC2: full sleep, failed AMI, crashing step, Fail safe, unapproved plan.
-- Whole repo: 255 tests passing, typecheck clean.
+- Dec 18: **WakeProject workflow** (`packages/workflows/src/wake/`, state machine `antraal-wake-project` in `infra/lib/wake-workflow.ts`), wired to your wake link. Tested offline only, **not run on AWS yet**. It follows your wake-link contract:
+  - Input `{ projectId, lockAcquiredAt }`. Prepare checks the project is `waking`, the lock is still ours, and every instance of the last sleep has an `available` AMI; otherwise nothing is started.
+  - Per instance: RunInstances from `buildRunInstancesInput(manifest)` plus tag `antraal:woken-from=<old instance id>` and a client token per wake (a retry never launches twice). **Your "Try again" note:** an instance an earlier attempt started (`antraal:project` + `antraal:woken-from`, pending/running) is reused.
+  - Health check every 10 s on `<scheme>://<new public DNS>:<healthCheckPort><healthCheckPath>` (2xx/3xx = up), `currentAppUrl` from your `appUrlFor`. Stops 2 min before the 20-min lock expires.
+  - **Status before lock:** one transaction sets `awake` + `currentAppUrl` (or `error` + `errorMessage`) and deletes the lock with `releaseWakeLockParams`, only if the lock is still ours. A wake that lost the lock writes nothing. `wakePlanId` is never written.
+  - A copy that never answered is terminated (IAM only allows terminating `antraal:managed=true` instances); the AMI keeps everything, so "Try again" relaunches.
+  - Fail safe around the whole run: never leaves the project `waking` with the lock held.
+  - `infra/test/wake-workflow.test.ts` runs the synthesized state machine locally against the real step code: full wake, reuse, app never answers, AMI not ready, launch crash after RunInstances, newer wake takes over, Fail safe. It caught one real bug (cleanup skipped when the lock had just expired), fixed.
+- Whole repo: 298 tests passing, typecheck clean.
 
 ## Changed in shared code
 - Root `package.json`: workspaces now `packages/*` + `demo` + `infra`; `typecheck` also checks `demo`, `infra` and `packages/workflows`.
@@ -33,7 +41,9 @@ See `docs/ACTION_PLAN.md` §3–§4.
 - **A project in `error` can't get out.** The planner only plans for `awake`, so after a partial sleep (an instance still running) or Fail safe, the owner is stuck. Suggest: allow a new plan when the status is `error` and no wake is running. Planning re-reads EC2, so it only plans what still exists.
 - FYI, the race we talked about: the planner calls `markPlanExecuting` after `StartExecution`. If the workflow finished first, that conditional update would fail. In practice the fastest path (Load plan failing, 3 attempts, then Fail safe) takes more than 15 s because of the retry backoff, so it should not happen.
 - FYI, API CORS is `allowOrigins: *` with `authorization` + `content-type` headers. Safe because the dashboard sends a bearer token (no cookies) and the wake routes are public anyway; it also means `npm run dev` on localhost can call the real API.
-- `WAKE_STATE_MACHINE_ARN` is still not set, so the wake page shows your "Could not start waking up" error until WakeProject lands.
+- `WAKE_STATE_MACHINE_ARN` is now set on the wake link, with `states:StartExecution` on `antraal-wake-project`.
+- FYI, `errorMessage` texts the wake can write (the wake page shows them to visitors): "The server started, but the app did not answer on port 80 within 18 minutes.", "No ready restore point for i-…. Nothing was started.", "Could not start i-… (…).", "Waking up stopped unexpectedly. Please try again in a few minutes." Tell me if any should read differently.
+- FYI, relaunched instances carry a new tag `antraal:woken-from`. Your refresh only looks at `antraal:project`, so nothing changes for you; please don't drop either tag.
 
 ## Deployed values (fill in after deploy)
 - Region: ap-south-1
@@ -45,5 +55,5 @@ See `docs/ACTION_PLAN.md` §3–§4.
 ## Next
 - On my PC: Budgets (`AntraalBudgets`), `cdk bootstrap`, deploy `AntraalDemo`, run the spike before **Dec 18, 1 PM**, write the result here.
 - Deploy `AntraalCore` + `AntraalWeb`, fill in "Deployed values" above, sign in to the dashboard, run discovery on `AntraalDemo`.
-- First real sleep of the demo project after deploy (`infra/README.md` step 4b), then `end(sleep-workflow)`.
-- WakeProject: lock, reuse a pending/running instance tagged `antraal:project` (your "Try again" note), restore volumes, RunInstances from the manifest, health check, set status before releasing the lock, finish within 20 min. It must also update the project's resources with the new instance ID.
+- First real sleep → wake cycle on the demo project after deploy (`infra/README.md` steps 4b and 4c), then `end(sleep-workflow)` and `end(wake-workflow)`. Results go here.
+- Then full cycle runs #2 and #3, cost cleanup checklist (ACTION_PLAN §6), auto-sleep only if everything is green.

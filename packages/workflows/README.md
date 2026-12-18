@@ -25,4 +25,23 @@ Safety rules in code, not just in the UI:
 - One audit entry per finished step (`save-config`, `create-restore-point`,
   `restore-point-ready`, `delete`), which is what the progress page shows.
 
-Work in progress: the steps and the state machine land in the next commits.
+## WakeProject
+
+Input `{ projectId, lockAcquiredAt }`, started by the wake link after it took the wake lock and
+set the project to `waking`.
+
+```
+Prepare: lock still ours? every AMI of the last sleep available?   (if not: Finish with the reason)
+Instances (Map): RunInstances from AMI + manifest (or reuse an earlier attempt's copy) → wait until running
+Health check: HTTP on new public DNS + healthCheckPort + healthCheckPath, every 10 s, until lock - 2 min
+Finish: awake + currentAppUrl, or error + reason; lock released in the same transaction
+```
+
+- Never two copies: a client token per wake, and instances an earlier attempt started are found
+  by `antraal:project` + `antraal:woken-from` and reused.
+- Status before lock: both in one transaction, conditional on the lock still being ours, so a
+  slow wake never overwrites a newer one.
+- A copy that never answered is terminated (only `antraal:managed` instances, never
+  `antraal:system`); the AMI keeps everything for the next try.
+
+The state machines are in `infra/lib/sleep-workflow.ts` and `infra/lib/wake-workflow.ts`.

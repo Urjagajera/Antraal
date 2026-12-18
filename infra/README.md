@@ -6,12 +6,9 @@ Everything Antraal itself needs, in `ap-south-1`. Every resource is tagged
 
 | Stack | What's in it |
 |---|---|
-| `AntraalCore` | DynamoDB table `antraal`, S3 bucket for manifests, Cognito user pool (one admin, Lite plan), HTTP API with the discovery / projects / planner / wake-link Lambdas from `packages/functions`, and the SleepProject workflow (`lib/sleep-workflow.ts`, steps in `packages/workflows`). |
+| `AntraalCore` | DynamoDB table `antraal`, S3 bucket for manifests, Cognito user pool (one admin, Lite plan), HTTP API with the discovery / projects / planner / wake-link Lambdas from `packages/functions`, and the SleepProject / WakeProject workflows (`lib/sleep-workflow.ts`, `lib/wake-workflow.ts`, steps in `packages/workflows`). |
 | `AntraalWeb` | Private S3 bucket + CloudFront (OAC, SPA fallback) for the dashboard build. No references to `AntraalCore`. |
 | `AntraalBudgets` | One monthly AWS Budget: email at $1 and $5 actual spend, and when the month is forecast over $5. Only created when you pass `budgetEmail`. |
-
-**Not here yet:** the WakeProject workflow. Until it lands, the wake page shows *"Could not
-start waking up"* before anything is changed.
 
 ## SleepProject (state machine `antraal-sleep-project`)
 
@@ -33,6 +30,30 @@ anything else, so a crash never leaves a project stuck in `sleeping-in-progress`
 
 IAM: only this Lambda may terminate/delete/release, only in `ap-south-1`, and an explicit Deny
 blocks every such call on anything tagged `antraal:system=true`.
+
+## WakeProject (state machine `antraal-wake-project`)
+
+Started by the wake link with `{ projectId, lockAcquiredAt }`, after it took the wake lock and set
+the project to `waking`:
+
+1. **Prepare**: still our lock, and every instance of the last sleep has an AMI that is
+   `available`. Otherwise nothing is started and Finish records why.
+2. **Each instance**: `RunInstances` from its AMI with the saved config (subnet, security groups,
+   instance profile, user data, tags + `antraal:woken-from=<old id>`), then wait until
+   `running`. A client token per wake stops a retry from launching twice, and a copy an earlier
+   attempt left running is reused ("Try again").
+3. **Health check**: HTTP on the new public DNS + `healthCheckPort` + `healthCheckPath` every
+   10 s, until it answers 2xx/3xx or 2 minutes before the 20-minute lock expires.
+4. **Finish**: in one DynamoDB transaction, status `awake` + `currentAppUrl` (or `error` + a
+   plain sentence for the visitor) and the lock released, only if the lock is still ours.
+   A copy that never answered is terminated; the AMI still holds everything.
+
+Attached volumes come back from the AMI. Unattached volumes and Elastic IPs are not restored
+(CLAUDE.md §4); the wake link redirects to the new address.
+
+IAM: `RunInstances` only in `ap-south-1`, `iam:PassRole` only to EC2 (for the student's
+instance profile), `TerminateInstances` only on instances tagged `antraal:managed=true` (copies
+Antraal launched), and the same `antraal:system` Deny.
 
 ## API routes
 
@@ -126,6 +147,15 @@ the guestbook so you can check the data comes back after the wake.
    released; the AMI and snapshot exist and are tagged `antraal:plan=<planId>`. The project
    shows `sleeping` and the audit log has every step.
 
+### 4c. First wake
+
+1. Open the wake link (`WakeLinkBase` + project ID) in a private window, like a recruiter.
+   The wake page says it is waking up.
+2. Watch `antraal-wake-project` in the Step Functions console. Expect a few minutes: the
+   instance boots, user data runs, then the health check passes.
+3. The page redirects to the app on its new address, and the note you added before the sleep
+   is still there. Open the link a few more times while it wakes: only one execution starts.
+
 ### 5. Tell Urja
 
 Copy `ApiUrl`, `UserPoolId`, `UserPoolClientId` and `DashboardUrl` into
@@ -135,14 +165,17 @@ Copy `ApiUrl`, `UserPoolId`, `UserPoolClientId` and `DashboardUrl` into
 
 `npm test` at the repo root synthesizes all three stacks (esbuild bundles the real handlers) and
 checks: every contract route wired with the right auth, the JWT issuer/audience, throttling,
-least-privilege IAM per function, destructive EC2 actions only on the sleep step Lambda (and
-always with the `antraal:system` Deny), table/bucket/Cognito settings, the `antraal:system` tag
-on everything, SPA fallback and the budget alerts.
+least-privilege IAM per function, EC2 changes only on the two workflow step Lambdas (always with
+the `antraal:system` Deny; wake may only terminate `antraal:managed` copies),
+table/bucket/Cognito settings, the `antraal:system` tag on everything, SPA fallback and the
+budget alerts.
 
-`test/sleep-workflow.test.ts` runs the synthesized SleepProject definition locally with
-[aws-local-stepfunctions](https://github.com/nibble-4bits/aws-local-stepfunctions) against the
-real step code and a fake EC2: a full sleep, a failed AMI, a step that keeps crashing, a crash
-outside the steps (Fail safe) and an unapproved plan. It does not replace a run on AWS.
+`test/sleep-workflow.test.ts` and `test/wake-workflow.test.ts` run the synthesized state machines
+locally with [aws-local-stepfunctions](https://github.com/nibble-4bits/aws-local-stepfunctions)
+against the real step code and a fake EC2. Sleep: a full sleep, a failed AMI, a crashing step,
+Fail safe, an unapproved plan. Wake: a full wake, reuse after "Try again", an app that never
+answers (copy stopped), an AMI not ready, a launch that crashed after starting an instance, a
+newer wake taking over, Fail safe. They do not replace a run on AWS.
 
 ## Cost
 
@@ -151,8 +184,9 @@ on-demand, S3, CloudFront, Cognito Lite (free up to 10,000 users a month), Cloud
 (kept 2 weeks). No NAT Gateway, no load balancer, nothing that bills by the hour.
 
 Step Functions Standard bills per state transition, with a monthly free tier. One sleep is
-about 20 transitions plus 3 for every 30 s spent waiting on an AMI or snapshot. What a sleeping
-project costs is its AMI and snapshots (EBS snapshot storage); the plan shows that estimate.
+about 20 transitions plus 3 for every 30 s spent waiting on an AMI or snapshot; a wake about 15
+plus 3 for every 10 s spent waiting on the instance or the app. What a sleeping project costs is
+its AMI and snapshots (EBS snapshot storage); the plan shows that estimate.
 
 ## Cleanup
 

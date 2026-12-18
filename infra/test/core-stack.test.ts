@@ -12,13 +12,17 @@ const resources = Object.entries(template.toJSON().Resources as Record<string, R
 const ofType = (type: string) => resources.filter(([, r]) => r.Type === type);
 const logicalId = (type: string, prefix: string) => ofType(type).find(([id]) => id.startsWith(prefix))![0];
 
+const actionsOf = (s: any): string[] => (Array.isArray(s.Action) ? s.Action : [s.Action]);
+const stepsRoleId = logicalId('AWS::IAM::Role', 'SleepWorkflowStepsServiceRole');
+
+function statementsOfRole(roleId: string): any[] {
+  return ofType('AWS::IAM::Policy')
+    .filter(([, p]) => p.Properties!.Roles.some((r: any) => r.Ref === roleId))
+    .flatMap(([, p]) => p.Properties!.PolicyDocument.Statement);
+}
+
 function policyActions(fnPrefix: string): string[] {
-  const roleId = logicalId('AWS::IAM::Role', `${fnPrefix}ServiceRole`);
-  const policies = ofType('AWS::IAM::Policy').filter(([, p]) => p.Properties!.Roles.some((r: any) => r.Ref === roleId));
-  return policies
-    .flatMap(([, p]) => p.Properties!.PolicyDocument.Statement)
-    .flatMap((s: any) => (Array.isArray(s.Action) ? s.Action : [s.Action]))
-    .sort();
+  return statementsOfRole(logicalId('AWS::IAM::Role', `${fnPrefix}ServiceRole`)).flatMap(actionsOf).sort();
 }
 
 describe('AntraalCore: API', () => {
@@ -67,9 +71,9 @@ describe('AntraalCore: API', () => {
 });
 
 describe('AntraalCore: Lambdas', () => {
-  it('runs the four handlers on Node 22 (arm64) with the table name where needed', () => {
+  it('runs the four API handlers and the sleep steps on Node 22 (arm64) with the table name where needed', () => {
     const fns = ofType('AWS::Lambda::Function').map(([id, r]) => [id, r.Properties!] as const);
-    expect(fns).toHaveLength(4);
+    expect(fns).toHaveLength(5);
     for (const [id, p] of fns) {
       expect(p.Runtime, id).toBe('nodejs22.x');
       expect(p.Architectures, id).toEqual(['arm64']);
@@ -89,18 +93,57 @@ describe('AntraalCore: Lambdas', () => {
       'ec2:DescribeVolumes',
       'tag:GetResources',
     ]);
-    expect(policyActions('Projects')).toEqual(['dynamodb:BatchWriteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:Scan']);
-    expect(policyActions('Planner')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem']);
+    expect(policyActions('Projects')).toEqual([
+      'dynamodb:BatchWriteItem',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:Scan',
+      'states:DescribeExecution',
+    ]);
+    expect(policyActions('Planner')).toEqual([
+      'dynamodb:BatchWriteItem',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+      'ec2:DescribeAddresses',
+      'ec2:DescribeInstances',
+      'ec2:DescribeVolumes',
+      'states:StartExecution',
+    ]);
     expect(policyActions('WakeLink')).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
   });
 
-  it('grants nothing destructive and no wildcard actions (those belong to the workflows only)', () => {
-    const all = ofType('AWS::IAM::Policy').flatMap(([, p]) =>
-      p.Properties!.PolicyDocument.Statement.flatMap((s: any) => (Array.isArray(s.Action) ? s.Action : [s.Action])),
-    );
-    for (const action of all) {
-      expect(action).not.toMatch(/\*|Terminate|Delete(?!Item)|Release|Deregister|RunInstances|CreateImage/);
+  it('grants no wildcard actions, and nothing destructive outside the sleep steps', () => {
+    for (const [id, p] of ofType('AWS::IAM::Policy')) {
+      const isSteps = p.Properties!.Roles.some((r: any) => r.Ref === stepsRoleId);
+      for (const action of p.Properties!.PolicyDocument.Statement.flatMap(actionsOf)) {
+        expect(action, id).not.toContain('*');
+        if (!isSteps) expect(action, id).not.toMatch(/Terminate|Delete(?!Item)|Release|Disassociate|Deregister|RunInstances|Create(Image|Snapshot|Tags)|Modify/);
+      }
     }
+  });
+
+  it('lets the sleep steps delete only in this region, and never anything tagged antraal:system', () => {
+    const statements = statementsOfRole(stepsRoleId);
+    const destructive = /Terminate|DeleteVolume|Release|Disassociate|Modify|CreateImage|CreateSnapshot/;
+    const deny = statements.find((s) => s.Effect === 'Deny')!;
+    expect(deny.Resource).toBe('*');
+    expect(deny.Condition).toEqual({ StringEquals: { [`aws:ResourceTag/${SYSTEM_TAG_KEY}`]: SYSTEM_TAG_VALUE } });
+    for (const s of statements.filter((x) => x.Effect === 'Allow' && actionsOf(x).some((a) => destructive.test(a)))) {
+      expect(s.Condition).toEqual({ StringEquals: { 'aws:RequestedRegion': 'ap-south-1' } });
+      for (const action of actionsOf(s)) expect(actionsOf(deny)).toContain(action);
+    }
+    expect(actionsOf(deny)).toEqual(
+      expect.arrayContaining(['ec2:TerminateInstances', 'ec2:DeleteVolume', 'ec2:ReleaseAddress', 'ec2:DisassociateAddress', 'ec2:ModifyInstanceAttribute']),
+    );
+    // Tags may only be written while creating our own restore points.
+    const tags = statements.find((s) => actionsOf(s).includes('ec2:CreateTags'))!;
+    expect(tags.Condition).toEqual({ StringEquals: { 'ec2:CreateAction': ['CreateImage', 'CreateSnapshot'] } });
+    // Manifests only, not the whole bucket.
+    const s3 = statements.find((s) => actionsOf(s).includes('s3:PutObject'))!;
+    expect(JSON.stringify(s3.Resource)).toContain('/manifests/*');
   });
 
   it('keeps logs for two weeks instead of forever', () => {

@@ -13,3 +13,16 @@ export const STACK_NAMES = {
  * Lambda invocations a flood of visits can cause (the wake lock already stops double wakes).
  */
 export const API_THROTTLE = { rateLimit: 20, burstLimit: 40 } as const;
+
+/** Name of the SleepProject state machine; the planner names executions `sleep-<projectId>-<planId>`. */
+export const SLEEP_STATE_MACHINE_NAME = 'antraal-sleep-project';
+
+/** How often SleepProject asks whether an AMI or snapshot is ready. */
+export const SLEEP_POLL_SECONDS = 30;
+
+/**
+ * Step Functions retries per step. Must equal MAX_STEP_RETRIES in
+ * packages/workflows/src/sleep/errors.ts (infra/test/sleep-workflow.test.ts checks), so the
+ * last attempt records a failure instead of throwing.
+ */
+export const SLEEP_STEP_RETRIES = 2;

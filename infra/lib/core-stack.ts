@@ -7,13 +7,14 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import * as lambda from 'aws-cdk-lib/aws-lambda';
-import { LogLevel, NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
-import * as logs from 'aws-cdk-lib/aws-logs';
+import type * as lambda from 'aws-cdk-lib/aws-lambda';
+import type { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
 import { API_ROUTES } from '@antraal/core';
 import { API_THROTTLE, DEFAULT_TABLE_NAME } from './config';
+import { antraalFunction } from './node-function';
+import { SleepWorkflow } from './sleep-workflow';
 
 const FUNCTIONS_SRC = fileURLToPath(new URL('../../packages/functions/src/', import.meta.url));
 
@@ -29,11 +30,11 @@ type FunctionName = 'discovery' | 'projects' | 'planner' | 'wakeLink';
 
 /**
  * Antraal's backend (CLAUDE.md §6): the single DynamoDB table, the manifests bucket, Cognito
- * for the dashboard, and the HTTP API in front of Urja's Lambdas in packages/functions.
+ * for the dashboard, the HTTP API in front of Urja's Lambdas in packages/functions, and the
+ * SleepProject workflow (lib/sleep-workflow.ts).
  *
- * The SleepProject / WakeProject state machines are not here yet. Until they are, the planner
- * answers "the sleep workflow is not configured" on approve and the wake page shows a friendly
- * error, both before changing anything.
+ * WakeProject is not here yet. Until it is, the wake page shows a friendly error before
+ * changing anything.
  */
 export class AntraalCoreStack extends Stack {
   readonly table: dynamodb.Table;
@@ -43,6 +44,7 @@ export class AntraalCoreStack extends Stack {
   readonly api: HttpApi;
   readonly stage: HttpStage;
   readonly functions: Record<FunctionName, NodejsFunction>;
+  readonly sleep: SleepWorkflow;
 
   constructor(scope: Construct, id: string, props: AntraalCoreProps = {}) {
     super(scope, id, props);
@@ -120,6 +122,7 @@ export class AntraalCoreStack extends Stack {
       }),
       planner: this.handler('Planner', 'planner', {
         description: 'Builds and approves sleep plans',
+        timeout: Duration.seconds(30), // re-reads EC2 before planning
         environment: tableEnv,
       }),
       wakeLink: this.handler('WakeLink', 'wake-link', {
@@ -147,8 +150,25 @@ export class AntraalCoreStack extends Stack {
     );
     this.allowTable(this.functions.projects, ['Scan', 'Query', 'GetItem', 'PutItem', 'BatchWriteItem']);
     // approve uses TransactWriteItems with Update entries, which needs UpdateItem.
-    this.allowTable(this.functions.planner, ['Query', 'GetItem', 'PutItem', 'UpdateItem']);
+    // BatchWriteItem: planning refreshes the project's resources (discovery/refresh.ts).
+    this.allowTable(this.functions.planner, ['Query', 'GetItem', 'PutItem', 'UpdateItem', 'BatchWriteItem']);
+    this.functions.planner.addToRolePolicy(
+      new iam.PolicyStatement({
+        // Planning re-reads EC2, so a woken instance (new ID) can be put to sleep again.
+        actions: ['ec2:DescribeInstances', 'ec2:DescribeVolumes', 'ec2:DescribeAddresses'],
+        resources: ['*'],
+      }),
+    );
     this.allowTable(this.functions.wakeLink, ['GetItem', 'PutItem', 'UpdateItem', 'DeleteItem']);
+
+    // --- Workflows ----------------------------------------------------------------------------
+    this.sleep = new SleepWorkflow(this, 'SleepWorkflow', { table: this.table, manifestBucket: this.manifestBucket });
+    // Approve starts SleepProject; the projects route shows how the execution is going.
+    this.functions.planner.addEnvironment('SLEEP_STATE_MACHINE_ARN', this.sleep.stateMachine.stateMachineArn);
+    this.sleep.stateMachine.grantStartExecution(this.functions.planner);
+    this.functions.projects.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ['states:DescribeExecution'], resources: [this.sleep.executionArnPattern()] }),
+    );
 
     // --- HTTP API -----------------------------------------------------------------------------
     this.api = new HttpApi(this, 'Api', {
@@ -211,6 +231,7 @@ export class AntraalCoreStack extends Stack {
     new CfnOutput(this, 'TableName', { value: this.table.tableName });
     new CfnOutput(this, 'ManifestBucketName', { value: this.manifestBucket.bucketName });
     new CfnOutput(this, 'Region', { value: this.region });
+    new CfnOutput(this, 'SleepStateMachineArn', { value: this.sleep.stateMachine.stateMachineArn });
   }
 
   private handler(
@@ -218,28 +239,7 @@ export class AntraalCoreStack extends Stack {
     folder: string,
     opts: Pick<lambda.FunctionProps, 'description' | 'timeout' | 'memorySize' | 'environment'>,
   ): NodejsFunction {
-    const logGroup = new logs.LogGroup(this, `${id}Logs`, {
-      retention: logs.RetentionDays.TWO_WEEKS,
-      removalPolicy: RemovalPolicy.DESTROY,
-    });
-    return new NodejsFunction(this, id, {
-      entry: join(FUNCTIONS_SRC, folder, 'handler.ts'),
-      handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.ARM_64,
-      memorySize: opts.memorySize ?? 256,
-      timeout: opts.timeout ?? Duration.seconds(15),
-      description: opts.description,
-      logGroup,
-      environment: { NODE_OPTIONS: '--enable-source-maps', ...opts.environment },
-      bundling: {
-        target: 'node22',
-        minify: true,
-        sourceMap: true,
-        logLevel: LogLevel.WARNING,
-        // The Node 22 runtime ships AWS SDK v3, so it is not bundled (the default).
-      },
-    });
+    return antraalFunction(this, id, { entry: join(FUNCTIONS_SRC, folder, 'handler.ts'), ...opts });
   }
 
   private allowTable(fn: lambda.IFunction, actions: string[]): void {

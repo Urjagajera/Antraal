@@ -19,6 +19,7 @@
   "devDependencies": {
     "@antraal/core": "*",
     "aws-cdk": "^2.1151.0",
+    "aws-local-stepfunctions": "^3.0.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.19.0"
   }

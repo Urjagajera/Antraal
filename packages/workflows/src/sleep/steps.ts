@@ -719,17 +719,54 @@ export async function recordFailure(input: RecordFailureInput, deps: SleepDeps):
   return { resourceId: input.resourceId, ok: false, error: message };
 }
 
-/** Catch target for the whole workflow. Leaves the audit log as the source of truth. */
+/**
+ * True when every instance in the plan is gone from EC2 and has a ready AMI, i.e. the project
+ * really is asleep and the wake link can bring it back. Any doubt (no instances, an instance
+ * still running, an AMI not confirmed, EC2 or DynamoDB not answering) gives false.
+ */
+async function everyInstanceAsleep(deps: SleepDeps, ref: PlanRef): Promise<boolean> {
+  try {
+    const plan = await requirePlan(deps, ref);
+    const instances = plan.actions.filter((a) => a.kind === 'ec2-image-and-terminate');
+    if (instances.length === 0) return false;
+    for (const a of instances) {
+      // The restore point first: without a ready AMI there is nothing to wake, so EC2 is not asked.
+      const manifest = await deps.store.getManifest(ref.projectId, a.resourceId);
+      if (manifest?.kind !== 'ec2-instance' || manifest.restorePointState !== 'available') return false;
+      const live = await describeInstance(deps, a.resourceId);
+      if (live && !GONE_INSTANCE_STATES.includes(live.State?.Name ?? '')) return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn('fail-safe could not re-check the instances', describeError(e));
+    return false;
+  }
+}
+
+/**
+ * Catch target for the whole workflow. Like finish, it asks EC2 what actually happened:
+ *   every instance gone, each with a ready AMI -> plan partially-failed, project sleeping + errorMessage
+ *                                                 (the wake link keeps working)
+ *   otherwise                                  -> plan failed, project error + errorMessage
+ *                                                 (the wake link never starts a copy next to a running server)
+ * The audit log stays the source of truth for the volumes and addresses.
+ */
 export async function failSafe(input: PlanRef & { error?: { Error?: string; Cause?: string } }, deps: SleepDeps): Promise<{ recorded: boolean }> {
-  const message = 'The sleep workflow stopped unexpectedly. Some resources may already be asleep: check the audit log before trying again.';
+  const asleep = await everyInstanceAsleep(deps, input);
+  const message = asleep
+    ? 'The sleep workflow stopped unexpectedly after every server was saved and shut down, so the wake link still works. A volume or address may have been left awake: check the audit log.'
+    : 'The sleep workflow stopped unexpectedly. Some resources may already be asleep: check the audit log before trying again.';
   const outcome = await deps.store.finishSleep({
     projectId: input.projectId,
     planId: input.planId,
-    planState: 'failed',
-    projectStatus: 'error',
+    planState: asleep ? 'partially-failed' : 'failed',
+    projectStatus: asleep ? 'sleeping' : 'error',
     errorMessage: message,
     now: deps.now().toISOString(),
   });
-  await auditor(deps, input.projectId, null)('FinishSleep', 'failure', `${message} (${input.error?.Error ?? 'unknown error'})`);
+  const recheck = asleep ? ' EC2 shows every server in the plan terminated, each with a ready AMI.' : '';
+  await auditor(deps, input.projectId, null)('FinishSleep', 'failure', `${message}${recheck} (${input.error?.Error ?? 'unknown error'})`, {
+    after: { planState: asleep ? 'partially-failed' : 'failed', projectStatus: asleep ? 'sleeping' : 'error' },
+  });
   return { recorded: outcome === 'ok' };
 }

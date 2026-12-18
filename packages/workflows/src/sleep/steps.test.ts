@@ -491,6 +491,33 @@ describe('failures and dispatch', () => {
     expect(store.projects.get(P)!.status).toBe('error');
   });
 
+  it('fail-safe keeps the wake link working when EC2 shows every server gone with a ready AMI', async () => {
+    await instanceWithReadyAmi();
+    ec2.on(DescribeInstancesCommand, { InstanceIds: [INSTANCE] }).resolves({
+      Reservations: [{ Instances: [runningInstance({ State: { Name: 'terminated' } })] }],
+    });
+    expect(await failSafe({ projectId: P, planId: PLAN, error: { Error: 'States.Runtime' } }, deps)).toEqual({ recorded: true });
+    expect(store.plans.get(PLAN)!.state).toBe('partially-failed');
+    expect(store.projects.get(P)).toMatchObject({ status: 'sleeping', currentAppUrl: null });
+    expect(store.projects.get(P)!.errorMessage).toMatch(/wake link still works/);
+    expect(lastAudit(null).details).toMatch(/EC2 shows every server in the plan terminated/);
+  });
+
+  it('fail-safe stays on error when a gone server has no confirmed AMI, or EC2 does not answer', async () => {
+    await instanceStart(item(INSTANCE), deps); // AMI still pending
+    ec2.on(DescribeInstancesCommand, { InstanceIds: [INSTANCE] }).resolves({ Reservations: [] });
+    await failSafe({ projectId: P, planId: PLAN }, deps);
+    expect(store.projects.get(P)!.status).toBe('error');
+
+    store.plans.set(PLAN, plan());
+    store.projects.set(P, { status: 'sleeping-in-progress', errorMessage: null, currentAppUrl: 'http://old-host/' });
+    await instanceWithReadyAmi();
+    ec2.on(DescribeInstancesCommand, { InstanceIds: [INSTANCE] }).rejects(new Error('throttled'));
+    await failSafe({ projectId: P, planId: PLAN }, deps);
+    expect(store.plans.get(PLAN)!.state).toBe('failed');
+    expect(store.projects.get(P)).toMatchObject({ status: 'error', currentAppUrl: 'http://old-host/' });
+  });
+
   it('routes each task to its step and rejects unknown steps', async () => {
     const res = await handleSleepStep({ step: 'load-plan', projectId: P, planId: PLAN }, deps);
     expect(res).toMatchObject({ planId: PLAN });

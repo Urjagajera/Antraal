@@ -26,7 +26,9 @@ Started by the planner when a plan is approved, with `{ projectId, planId }`:
 Every step is the same Lambda. Before each delete it re-reads the plan, the live tags and the
 restore point (`assertDestructiveActionAllowed`). Steps are safe to retry. A step that keeps
 crashing is written to the audit log and only that resource is skipped. **Fail safe** catches
-anything else, so a crash never leaves a project stuck in `sleeping-in-progress`.
+anything else, so a crash never leaves a project stuck in `sleeping-in-progress`. Like Finish, it
+asks EC2 first: if every server in the plan is already gone and has a ready AMI, the project ends
+`sleeping` (plan `partially-failed`) so its wake link keeps working; otherwise it ends `error`.
 
 IAM: only this Lambda may terminate/delete/release, only in `ap-south-1`, and an explicit Deny
 blocks every such call on anything tagged `antraal:system=true`.

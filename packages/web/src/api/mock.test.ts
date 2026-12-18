@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { estimateMonthlyCost } from '@antraal/core';
 import { SIMULATED_EXECUTION, createMockApi, demoDiscovery, type KeyValueStore } from './mock';
 
 function store(): KeyValueStore {
@@ -75,7 +76,10 @@ describe('mock API', () => {
 
   it('does not invent prices: unknown costs stay null', async () => {
     const d = demoDiscovery();
-    expect(d.resources.find((r) => r.type === 'ec2-instance')!.estMonthlyCost).toBeNull();
+    const ec2 = d.resources.find((r) => r.type === 'ec2-instance')!;
+    expect(ec2.estMonthlyCost).toBeGreaterThan(0);
+    const unlisted = { ...ec2.details, instanceType: 'm5.large' } as typeof ec2.details;
+    expect(estimateMonthlyCost({ type: ec2.type, details: unlisted })).toBeNull();
     expect(d.resources.find((r) => r.type === 'dynamodb-table')!.estMonthlyCost).toBe(0);
   });
 });

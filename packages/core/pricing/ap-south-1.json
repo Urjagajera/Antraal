@@ -2,31 +2,31 @@
   "_readme": "Estimated prices for ap-south-1 (Mumbai), in USD. Do not invent prices: every null must be filled in by a human from the official AWS page in 'source' (steps: docs/pricing-checklist.md). Set 'checkedAt' to the date you checked. Run `npm run check:prices` to see what is still missing. The UI always labels costs as 'estimated'.",
   "region": "ap-south-1",
   "currency": "USD",
-  "checkedAt": null,
+  "checkedAt": "2026-12-18",
   "ec2": {
-    "_todo": "TODO: verify from aws.amazon.com/ec2/pricing/on-demand/ (Linux, ap-south-1). Price per hour per instance type.",
+    "_note": "Checked 2026-12-18 by a person against aws.amazon.com/ec2/pricing/on-demand/ (Linux, ap-south-1). Price per hour per instance type.",
     "source": "https://aws.amazon.com/ec2/pricing/on-demand/",
     "onDemandHourly": {
-      "t2.micro": null,
-      "t3.micro": null,
-      "t3.small": null,
-      "t4g.micro": null,
-      "t4g.small": null
+      "t2.micro": 0.0124,
+      "t3.micro": 0.0112,
+      "t3.small": 0.0224,
+      "t4g.micro": 0.0056,
+      "t4g.small": 0.0112
     }
   },
   "ebs": {
-    "_todo": "TODO: verify from aws.amazon.com/ebs/pricing/ (ap-south-1). Price per GB-month.",
+    "_note": "Checked 2026-12-18 by a person against aws.amazon.com/ebs/pricing/ (ap-south-1). Price per GB-month.",
     "source": "https://aws.amazon.com/ebs/pricing/",
     "gbMonth": {
-      "gp3": null,
-      "gp2": null
+      "gp3": 0.0912,
+      "gp2": 0.114
     },
-    "snapshotGbMonth": null
+    "snapshotGbMonth": 0.05
   },
   "publicIpv4": {
-    "_todo": "TODO: verify from aws.amazon.com/vpc/pricing/ (Public IPv4 address). Price per hour; applies to in-use and idle Elastic IPs and to auto-assigned public IPs.",
+    "_note": "Checked 2026-12-18 by a person against aws.amazon.com/vpc/pricing/ (Public IPv4 address). Price per hour; applies to in-use and idle Elastic IPs and to auto-assigned public IPs.",
     "source": "https://aws.amazon.com/vpc/pricing/",
-    "hourly": null
+    "hourly": 0.005
   },
   "rds": {
     "_todo": "TODO (stretch, only if RDS is attempted): verify from aws.amazon.com/rds/pricing/. Price per hour per instance class, plus storage and snapshot per GB-month.",
@@ -39,14 +39,14 @@
     "snapshotGbMonth": null
   },
   "natGateway": {
-    "_todo": "TODO: verify from aws.amazon.com/vpc/pricing/ (NAT Gateway). Price per hour (data processing not estimated).",
+    "_note": "Checked 2026-12-18 by a person against aws.amazon.com/vpc/pricing/ (NAT Gateway). Price per hour (data processing not estimated).",
     "source": "https://aws.amazon.com/vpc/pricing/",
-    "hourly": null
+    "hourly": 0.056
   },
   "loadBalancer": {
-    "_todo": "TODO: verify from aws.amazon.com/elasticloadbalancing/pricing/. Price per hour for an ALB (LCU usage not estimated).",
+    "_note": "Checked 2026-12-18 by a person against aws.amazon.com/elasticloadbalancing/pricing/. Price per hour for an ALB (LCU usage not estimated).",
     "source": "https://aws.amazon.com/elasticloadbalancing/pricing/",
-    "albHourly": null,
-    "nlbHourly": null
+    "albHourly": 0.0239,
+    "nlbHourly": 0.0239
   }
 }

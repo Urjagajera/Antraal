@@ -51,7 +51,7 @@ Antraal deletes things, so the safety rules are enforced in code and unit-tested
 
 ### What it costs
 
-Prices are estimates from a hardcoded table filled in from the official AWS pricing pages and are always labelled "estimated". **[fill in from the real price table and the demo project: awake vs asleep per month]**
+Prices are estimates from a hardcoded table filled in from the official AWS pricing pages and are always labelled "estimated". For our demo project (one t3.micro, its public IP, 9 GiB of disk) that is about $12.65 a month awake and about $0.45 asleep. **[verify on AWS: the dashboard shows the same numbers]**
 
 ### Honest limits
 

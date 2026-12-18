@@ -128,8 +128,9 @@ describe('discover from a stack', () => {
   it('counts skipped config resources and does not guess prices', async () => {
     const r = await discover([{ mode: 'stack', stackName: 'DemoStack' }], clients(), opts);
     expect(r.warnings.some((w) => w.startsWith('2 configuration resource(s)'))).toBe(true);
-    // The real price table is still empty, so EC2 cost is unknown; near-zero types are 0.
-    expect(r.resources.find((x) => x.resourceId === 'i-app')!.estMonthlyCost).toBeNull();
+    // Priced from the real table; near-zero types are 0; a type without a price stays unknown.
+    expect(r.resources.find((x) => x.resourceId === 'i-app')!.estMonthlyCost).toBeGreaterThan(0);
+    expect(r.resources.find((x) => x.awsType === 'AWS::SQS::Queue')!.estMonthlyCost).toBeNull();
     expect(r.resources.find((x) => x.resourceId === 'notes')!.estMonthlyCost).toBe(0);
   });
 

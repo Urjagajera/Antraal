@@ -1,0 +1,10 @@
+{
+  "app": "npx tsx bin/antraal.ts",
+  "watch": {
+    "include": ["bin/**", "lib/**", "../packages/functions/src/**", "../packages/core/src/**"]
+  },
+  "context": {
+    "@aws-cdk/core:checkSecretUsage": true,
+    "cli-telemetry": false
+  }
+}

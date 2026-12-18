@@ -16,3 +16,6 @@ Thumbs.db
 
 # Spike reports (account-specific IDs, keep out of git)
 demo/scripts/out/
+
+# CDK deploy outputs (account-specific)
+infra/cdk-outputs.json

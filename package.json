@@ -6,7 +6,8 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "demo"
+    "demo",
+    "infra"
   ],
   "scripts": {
     "test": "vitest run",

@@ -16,7 +16,7 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Dec 17: **projects Lambda** (`packages/functions/src/projects/handler.ts`) and **planner Lambda** (`packages/functions/src/planner/handler.ts`), both with a DynamoDB repo (`lib/repo.ts`).
 - Dec 17: dashboard **audit log page** (`/projects/:id/audit`), paged, newest first.
 - Dec 18: dashboard **Cognito sign-in** (`packages/web/src/auth/`): sign-in, first-login new password, access token on every API call, sign-out, back to sign-in on 401. Demo mode needs no sign-in.
-- 157 unit tests passing (with Krisha's), typecheck clean, `npm run build:web` builds `packages/web/dist`.
+- 158 unit tests passing (with Krisha's), typecheck clean, `npm run build:web` builds `packages/web/dist`.
 
 ## How Krisha's workflows should use core
 **Sleep (per EC2 instance)**
@@ -38,10 +38,14 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 **Discovery must include each instance's attached volumes** as `ebs-volume` resources, or the AMI cost estimate is unknown.
 
 ## Changed in shared code
+- Dec 18: `buildRunInstancesInput()` now returns the SDK's own `RunInstancesCommandInput` (core imports the EC2 client types only, no runtime code). Pass it straight to `new RunInstancesCommand(...)`; the cast in `demo/scripts/spike.ts` is no longer needed (harmless if left).
+- Dec 18: `SLEEP_WORKFLOW_ACTOR = 'workflow:sleep'` and `WAKE_WORKFLOW_ACTOR = 'workflow:wake'` are now exported from `@antraal/core` (steps.ts). Use them as `actor` in the workflows' audit entries.
+- Dec 18: `@antraal/functions` exports `@antraal/functions/db` (docClient, tableName, getProject, getWakeLock, writeAudit, isConditionalCheckFailed), `@antraal/functions/repo` (DynamoRepo) and `@antraal/functions/ids` (newId) for the workflow Lambdas.
 - Nothing changed in existing types; only new functions added.
 - Root `package.json` workspaces only lists `packages/*`. **Krisha: add `"infra"` and `"demo"` when you create those folders.**
 
 ## Need from Krisha
+- **Answers to your two questions (Dec 18):** (1) InstanceType: fixed in core, see above. (2) `packages/workflows` owned by you is good. Import from `@antraal/core` and `@antraal/functions/db` / `repo`; please don't edit files under `packages/functions` (ask me in an `ask:urja` issue instead).
 - **Discovery Lambda in CDK**: entry `packages/functions/src/discovery/handler.ts`, export `handler`, Node 22, esbuild (NodejsFunction), timeout ~60 s (CloudTrail lookups are slow), route `POST /discovery` with the Cognito JWT authorizer.
   IAM (read-only): `cloudformation:DescribeStacks`, `cloudformation:ListStackResources`, `tag:GetResources`, `cloudtrail:LookupEvents`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:DescribeAddresses`.
 - **Tag every Antraal resource `antraal:system=true`** (e.g. `Tags.of(app).add(...)` in CDK) so discovery skips them.

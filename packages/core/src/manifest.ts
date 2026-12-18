@@ -1,3 +1,4 @@
+import type { RunInstancesCommandInput, _InstanceType } from '@aws-sdk/client-ec2';
 import { MANAGED_TAG_KEY, MANAGED_TAG_VALUE, PROJECT_TAG_KEY } from './constants';
 import { tagsToMap } from './resources';
 import type { BlockDeviceManifest, Ec2Manifest, EbsManifest, EipManifest, ManifestRecord } from './types';
@@ -226,10 +227,10 @@ function isReservedTag(key: string): boolean {
 
 /**
  * RunInstances input to relaunch the instance on wake from its AMI with the same configuration.
- * Field names match the AWS SDK v3 RunInstancesCommand, so it can be passed straight in.
- * Volumes come from the AMI's own block device mappings.
+ * Typed as the SDK's own RunInstancesCommandInput, so it can be passed straight to
+ * `new RunInstancesCommand(...)` with no cast. Volumes come from the AMI's block device mappings.
  */
-export function buildRunInstancesInput(manifest: Ec2Manifest) {
+export function buildRunInstancesInput(manifest: Ec2Manifest): RunInstancesCommandInput {
   const tags = Object.entries({
     ...Object.fromEntries(Object.entries(manifest.tags).filter(([k]) => !isReservedTag(k))),
     [MANAGED_TAG_KEY]: MANAGED_TAG_VALUE,
@@ -253,7 +254,8 @@ export function buildRunInstancesInput(manifest: Ec2Manifest) {
 
   return {
     ImageId: manifest.amiId,
-    InstanceType: manifest.instanceType,
+    // Read from DescribeInstances on the original instance, so it is a valid AWS instance type.
+    InstanceType: manifest.instanceType as _InstanceType,
     MinCount: 1,
     MaxCount: 1,
     ...network,

@@ -1,5 +1,6 @@
 import {
   SLEEP_STEPS,
+  SLEEP_WORKFLOW_ACTOR,
   stepsForAction,
   type AuditEntry,
   type Plan,
@@ -9,8 +10,7 @@ import {
   type SleepStep,
 } from '@antraal/core';
 
-/** Actor the sleep workflow uses for its per-step audit entries. */
-export const SLEEP_WORKFLOW_ACTOR = 'workflow:sleep';
+export { SLEEP_WORKFLOW_ACTOR };
 
 /**
  * Builds the progress view from the sleep workflow's audit entries (one per finished step,

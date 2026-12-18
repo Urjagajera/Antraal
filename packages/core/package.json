@@ -10,5 +10,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./pricing/ap-south-1.json": "./pricing/ap-south-1.json"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ec2": "^3.700.0"
   }
 }

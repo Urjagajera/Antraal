@@ -30,3 +30,7 @@ export function stepsForAction(kind: PlanActionKind): SleepStep[] {
 
 /** Typical time from wake link click to app answering (AMI relaunch + boot + health check). */
 export const EXPECTED_WAKE_SECONDS = 180;
+
+/** Audit `actor` values. The progress API reads the sleep workflow's per-step entries by this actor. */
+export const SLEEP_WORKFLOW_ACTOR = 'workflow:sleep';
+export const WAKE_WORKFLOW_ACTOR = 'workflow:wake';

@@ -18,5 +18,10 @@
   "devDependencies": {
     "@types/aws-lambda": "^8.10.145",
     "aws-sdk-client-mock": "^4.1.0"
+  },
+  "exports": {
+    "./db": "./src/lib/db.ts",
+    "./repo": "./src/lib/repo.ts",
+    "./ids": "./src/lib/ids.ts"
   }
 }

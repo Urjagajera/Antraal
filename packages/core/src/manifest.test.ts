@@ -129,12 +129,12 @@ describe('buildRunInstancesInput (wake)', () => {
 
   it('re-applies tags without reserved aws: tags, plus antraal:managed and project', () => {
     const r = buildRunInstancesInput(buildEc2Manifest(input()));
-    const tags = r.TagSpecifications[0]!.Tags;
+    const tags = r.TagSpecifications![0]!.Tags!;
     expect(tags).toContainEqual({ Key: 'Name', Value: 'demo-app' });
     expect(tags).toContainEqual({ Key: 'antraal:managed', Value: 'true' });
     expect(tags).toContainEqual({ Key: 'antraal:project', Value: 'demo' });
-    expect(tags.some((t) => t.Key.startsWith('aws:'))).toBe(false);
-    expect(r.TagSpecifications.map((s) => s.ResourceType)).toEqual(['instance', 'volume']);
+    expect(tags.some((t) => t.Key!.startsWith('aws:'))).toBe(false);
+    expect(r.TagSpecifications!.map((s) => s.ResourceType)).toEqual(['instance', 'volume']);
   });
 
   it('private instances keep subnet and groups at the top level and omit empty fields', () => {
@@ -179,5 +179,15 @@ describe('toManifestRecord and manifestS3Key', () => {
 
   it('escapes IDs in S3 keys', () => {
     expect(manifestS3Key('my project', 'arn:aws:x/y')).toBe('manifests/my%20project/arn%3Aaws%3Ax%2Fy.json');
+  });
+});
+
+describe('buildRunInstancesInput SDK compatibility', () => {
+  it('is accepted by RunInstancesCommand without a cast', async () => {
+    const { RunInstancesCommand } = await import('@aws-sdk/client-ec2');
+    const { buildRunInstancesInput: build } = await import("./manifest");
+    const runInput = build(buildEc2Manifest(input()));
+    const cmd = new RunInstancesCommand(runInput); // compile-time check is the real test
+    expect(cmd.input.InstanceType).toBe('t3.micro');
   });
 });

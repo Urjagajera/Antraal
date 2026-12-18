@@ -73,8 +73,23 @@ The API is throttled to 20 requests/s (burst 40) because the wake routes are pub
 
 ## Deploy (Krisha, needs AWS)
 
-One-time setup: Node 22, AWS CLI v2 logged in (`aws sts get-caller-identity` works), then from
-`infra/`:
+One-time setup: Node 22, AWS CLI v2 logged in (`aws sts get-caller-identity` works).
+
+**Everything in one command** (steps 0–3 below plus the demo stack and the step 4 checks), from
+the repo root:
+
+```bash
+npm run deploy:everything -w @antraal/infra -- --email <your email>
+```
+
+It bootstraps CDK, deploys AntraalBudgets, AntraalDemo, AntraalCore (admin user only the first
+time), builds the dashboard, deploys AntraalWeb, checks the API answers 401 and 404, and prints
+the values to pass on (no account ID in it). It only creates and updates, never deletes, so it is
+safe to run again. `--skip-demo` leaves AntraalDemo alone. The steps it runs, one by one:
+
+### 0. CDK bootstrap
+
+From `infra/`:
 
 ```bash
 npx cdk bootstrap aws://<account-id>/ap-south-1

@@ -10,7 +10,8 @@
     "deploy:core": "cdk deploy AntraalCore --outputs-file cdk-outputs.json",
     "build:dashboard": "node scripts/build-dashboard.mjs",
     "deploy:web": "cdk deploy AntraalWeb",
-    "deploy:all": "npm run deploy:core && npm run build:dashboard && npm run deploy:web"
+    "deploy:all": "npm run deploy:core && npm run build:dashboard && npm run deploy:web",
+    "deploy:everything": "node scripts/deploy-everything.mjs"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.279.0",

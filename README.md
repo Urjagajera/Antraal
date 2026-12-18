@@ -9,6 +9,16 @@ Built for **Winter Hacks** (WeMakeDevs × AWS, Dec 17–20, 2026). Work in progr
 - Project brief: [CLAUDE.md](CLAUDE.md)
 - Action plan and timeline: [docs/ACTION_PLAN.md](docs/ACTION_PLAN.md)
 - Team status: [docs/sync/](docs/sync/)
+- Architecture: [docs/architecture.md](docs/architecture.md)
+- Drafts: [writeup](docs/writeup.md), [video script](docs/video-script.md)
+
+## Run the dashboard locally (demo mode, no AWS)
+
+```sh
+npm install
+npm run dev     # http://localhost:5173
+npm test
+```
 
 AI tools used: Claude Code.
 

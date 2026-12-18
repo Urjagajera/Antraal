@@ -15,7 +15,8 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Dec 17: dashboard **progress page** (`/projects/:id/progress`), polls `GET /projects/{id}/progress`; simulated in demo mode.
 - Dec 17: **projects Lambda** (`packages/functions/src/projects/handler.ts`) and **planner Lambda** (`packages/functions/src/planner/handler.ts`), both with a DynamoDB repo (`lib/repo.ts`).
 - Dec 17: dashboard **audit log page** (`/projects/:id/audit`), paged, newest first.
-- 120 unit tests passing, typecheck clean, `npm run build:web` builds `packages/web/dist`.
+- Dec 18: dashboard **Cognito sign-in** (`packages/web/src/auth/`): sign-in, first-login new password, access token on every API call, sign-out, back to sign-in on 401. Demo mode needs no sign-in.
+- 157 unit tests passing (with Krisha's), typecheck clean, `npm run build:web` builds `packages/web/dist`.
 
 ## How Krisha's workflows should use core
 **Sleep (per EC2 instance)**
@@ -51,7 +52,8 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - **Projects Lambda in CDK**: entry `packages/functions/src/projects/handler.ts`, export `handler`, JWT authorizer. Routes `GET /projects`, `POST /projects`, `GET /projects/{projectId}`, `GET /projects/{projectId}/audit`, `GET /projects/{projectId}/progress`. Env `TABLE_NAME`. IAM: `dynamodb:Scan/Query/GetItem/PutItem/BatchWriteItem` on the table, `states:DescribeExecution` on SleepProject executions.
 - **Planner Lambda in CDK**: entry `packages/functions/src/planner/handler.ts`, export `handler`, JWT authorizer. Routes `POST /projects/{projectId}/plans`, `GET /projects/{projectId}/plans/{planId}`, `POST /projects/{projectId}/plans/{planId}/approve`. Env `TABLE_NAME`, `SLEEP_STATE_MACHINE_ARN`. IAM: `dynamodb:Query/GetItem/PutItem/UpdateItem` on the table, `states:StartExecution` on SleepProject.
 - **SleepProject contract**: input `{ projectId, planId }`, execution name `sleep-<projectId>-<planId>`. On start the plan is `executing` and the project `sleeping-in-progress`. Re-read the plan from DynamoDB and call `assertDestructiveActionAllowed` before every delete. At the end set the plan `completed` / `partially-failed` / `failed` and the project `sleeping` (or `error` + `errorMessage`).
-- **Dashboard hosting**: `npm run build:web` → upload `packages/web/dist` to the S3 bucket behind CloudFront; set `VITE_API_URL` to the API base URL at build time. CloudFront needs SPA fallback (403/404 → `/index.html`, 200).
+- **Cognito user pool for the dashboard** (in `AntraalCore`): sign-in with **email**; `selfSignUpEnabled: false` (admin creates the one user); default password policy (8+, upper, lower, number, symbol). App client: **no client secret**, auth flow **USER_SRP_AUTH** (plus refresh token). The dashboard sends the **access token**, so the HTTP API JWT authorizer must have issuer `https://cognito-idp.ap-south-1.amazonaws.com/<poolId>` and audience = the app client ID. Create the admin user with a temporary password; the dashboard asks for a new one on first sign-in. Stack outputs: `UserPoolId`, `UserPoolClientId`, `ApiUrl`.
+- **Dashboard hosting**: `npm run build:web` → upload `packages/web/dist` to the S3 bucket behind CloudFront. Set **all three** at build time: `VITE_API_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID` (with only the API URL the dashboard shows a config error instead of calling the API without a token). API CORS must allow the CloudFront origin and the `authorization` header. CloudFront needs SPA fallback (403/404 → `/index.html`, 200).
 - A look at `src/api.ts` routes and the manifest types; tell me in `ask:urja` issues if anything doesn't fit the real AWS responses.
 - After `AntraalCore` deploy: API base URL, Cognito user pool ID + app client ID (in `docs/sync/krisha.md`).
 
@@ -59,5 +61,5 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Fill the 13 prices in `packages/core/pricing/ap-south-1.json` using `docs/pricing-checklist.md`, then `npm run check:prices`.
 
 ## Next
-- Dashboard: Cognito sign-in once the user pool exists (need the pool ID + client ID).
+- Try the real sign-in once the user pool is deployed (needs the pool ID + client ID).
 - Wake-from-dashboard button and auto-sleep settings only if time allows.

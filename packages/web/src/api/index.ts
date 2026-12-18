@@ -1,3 +1,5 @@
+import { authConfigFrom } from '../auth/config';
+import { createCognitoAuth, type CognitoAuth } from '../auth/cognito';
 import { createHttpApi } from './http';
 import { createMockApi } from './mock';
 import type { AntraalApi } from './types';
@@ -5,10 +7,24 @@ import type { AntraalApi } from './types';
 export * from './types';
 
 /**
- * VITE_API_URL set   -> real API (deployed by Krisha's CDK app).
- * VITE_API_URL unset -> mock mode: demo data in this browser, nothing touches AWS.
+ * VITE_API_URL unset -> mock mode: demo data in this browser, nothing touches AWS, no sign-in.
+ * VITE_API_URL set   -> real API (Krisha's CDK app) with Cognito sign-in (see auth/config.ts).
  */
-const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
+const env = import.meta.env as Record<string, string | undefined>;
+export const authConfig = authConfigFrom(env);
+export const auth: CognitoAuth | null =
+  authConfig.kind === 'cognito' ? createCognitoAuth(authConfig.userPoolId, authConfig.clientId) : null;
 
-// Sign-in (Cognito) is not built yet, so HTTP mode sends no token until it is.
-export const api: AntraalApi = apiUrl ? createHttpApi(apiUrl, async () => null) : createMockApi();
+/** Called when the API says the token is no longer accepted (HTTP 401). */
+const unauthorizedListeners = new Set<() => void>();
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
+}
+
+export const api: AntraalApi =
+  authConfig.kind === 'none'
+    ? createMockApi()
+    : createHttpApi(env['VITE_API_URL']!, async () => (auth ? auth.getAccessToken() : null), () =>
+        unauthorizedListeners.forEach((l) => l()),
+      );

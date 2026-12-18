@@ -12,7 +12,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/functions --noEmit && tsc -p packages/web --noEmit && tsc -p demo --noEmit",
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/functions --noEmit && tsc -p packages/web --noEmit && tsc -p demo --noEmit && tsc -p infra --noEmit",
     "check:prices": "node scripts/check-prices.mjs",
     "dev": "npm run dev -w @antraal/web",
     "build:web": "npm run build -w @antraal/web"

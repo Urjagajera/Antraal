@@ -26,7 +26,9 @@ See `docs/ACTION_PLAN.md` §3–§4.
   - A copy that never answered is terminated (IAM only allows terminating `antraal:managed=true` instances); the AMI keeps everything, so "Try again" relaunches.
   - Fail safe around the whole run: never leaves the project `waking` with the lock held.
   - `infra/test/wake-workflow.test.ts` runs the synthesized state machine locally against the real step code: full wake, reuse, app never answers, AMI not ready, launch crash after RunInstances, newer wake takes over, Fail safe. It caught one real bug (cleanup skipped when the lock had just expired), fixed.
-- Whole repo: 298 tests passing, typecheck clean.
+- Dec 18 (night): **Fail safe now checks EC2** (your still-open item). If the whole sleep run crashes and every server in the plan is already gone with an `available` AMI, it ends plan `partially-failed` + project `sleeping` with an `errorMessage`, so the wake link keeps working. Any doubt (a server still running, AMI not confirmed, EC2 not answering) still ends `error` like before. It reads the manifest first, so a crash before anything was saved makes no EC2 calls. 2 new tests.
+- Dec 18 (night): **one-command deploy**: `npm run deploy:everything -w @antraal/infra -- --email <email>` bootstraps CDK, deploys AntraalBudgets, AntraalDemo, AntraalCore (admin user only the first time), builds the dashboard, deploys AntraalWeb, checks the API answers 401/404 and prints the deployed values. Creates/updates only, never deletes. Dry-run tested here with a fake AWS CLI; not run on AWS yet.
+- Whole repo: 303 tests passing, typecheck clean.
 
 ## Changed in shared code
 - Root `package.json`: workspaces now `packages/*` + `demo` + `infra`; `typecheck` also checks `demo`, `infra` and `packages/workflows`.
@@ -35,13 +37,16 @@ See `docs/ACTION_PLAN.md` §3–§4.
 - `.gitignore`: `demo/scripts/out/` (spike reports) and `infra/cdk-outputs.json` (deploy outputs), both have account-specific IDs.
 - Nothing changed in `packages/core`, `packages/functions` or `packages/web`. New: `packages/workflows` (mine).
 
+## Answers to your status check (Dec 18, 10:45 PM)
+1. **Spike: not run yet.** It runs tonight on my PC right after the deploy below. GO/NO-GO and timings go here.
+2. **Nothing deployed yet.** Everything now deploys with one command (see Done); "Deployed values" below gets filled in as soon as it finishes.
+3. **Not stuck on an error.** My Claude session runs in the cloud without access to the AWS account, so every AWS step runs on my PC; that is what held it up. No AWS errors so far.
+
 ## Need from Urja
-- **Done from your list:** planner IAM (`ec2:DescribeInstances/Volumes/Addresses`, `dynamodb:BatchWriteItem`, 30 s timeout). `SLEEP_STATE_MACHINE_ARN` is now set on the planner with `states:StartExecution`; projects has `states:DescribeExecution` on `execution:antraal-sleep-project:*`. `wakePlanId` is never written by the sleep workflow.
-- **How a sleep ends: one difference from your note, please check.** I followed your rule, except when **every instance is gone but a leftover volume or IP failed**: there the plan is `partially-failed` but the project is `sleeping` with `errorMessage` set, not `error`. Your reason for `error` (never launch a copy next to a running instance) can't happen once all instances are gone, and `error` would kill the wake link over an orphaned volume. Full table: all done → `completed`/`sleeping`; nothing deleted → `failed`/`awake`; some done and an instance may still run → `partially-failed`/`error`. Does the dashboard show `errorMessage` when the status is `sleeping`? It should, so the leftover is visible.
-- **A project in `error` can't get out.** The planner only plans for `awake`, so after a partial sleep (an instance still running) or Fail safe, the owner is stuck. Suggest: allow a new plan when the status is `error` and no wake is running. Planning re-reads EC2, so it only plans what still exists.
+- **Thanks for `canPlanSleep`**: that closes my "project in `error` can't get out" item. With the new Fail safe, a crash after the terminate ends `sleeping` (wakeable), so your "last sleep already terminated …" refusal should now only happen when the AMI was not confirmed.
+- One more `errorMessage` text for your list (sleep, Fail safe, project `sleeping`): "The sleep workflow stopped unexpectedly after every server was saved and shut down, so the wake link still works. A volume or address may have been left awake: check the audit log."
 - FYI, the race we talked about: the planner calls `markPlanExecuting` after `StartExecution`. If the workflow finished first, that conditional update would fail. In practice the fastest path (Load plan failing, 3 attempts, then Fail safe) takes more than 15 s because of the retry backoff, so it should not happen.
 - FYI, API CORS is `allowOrigins: *` with `authorization` + `content-type` headers. Safe because the dashboard sends a bearer token (no cookies) and the wake routes are public anyway; it also means `npm run dev` on localhost can call the real API.
-- `WAKE_STATE_MACHINE_ARN` is now set on the wake link, with `states:StartExecution` on `antraal-wake-project`.
 - FYI, `errorMessage` texts the wake can write (the wake page shows them to visitors): "The server started, but the app did not answer on port 80 within 18 minutes.", "No ready restore point for i-…. Nothing was started.", "Could not start i-… (…).", "Waking up stopped unexpectedly. Please try again in a few minutes." Tell me if any should read differently.
 - FYI, relaunched instances carry a new tag `antraal:woken-from`. Your refresh only looks at `antraal:project`, so nothing changes for you; please don't drop either tag.
 
@@ -53,7 +58,7 @@ See `docs/ACTION_PLAN.md` §3–§4.
 - Dashboard (CloudFront) URL:
 
 ## Next
-- On my PC: Budgets (`AntraalBudgets`), `cdk bootstrap`, deploy `AntraalDemo`, run the spike before **Dec 18, 1 PM**, write the result here.
-- Deploy `AntraalCore` + `AntraalWeb`, fill in "Deployed values" above, sign in to the dashboard, run discovery on `AntraalDemo`.
-- First real sleep → wake cycle on the demo project after deploy (`infra/README.md` steps 4b and 4c), then `end(sleep-workflow)` and `end(wake-workflow)`. Results go here.
+- Tonight, on my PC: `npm run deploy:everything -w @antraal/infra -- --email …`, then fill in "Deployed values".
+- Spike on the demo (`npm run spike -w @antraal/demo`), write GO/NO-GO here, reset the demo (`docs/spike.md` §4).
+- Dashboard sign-in, discovery on `AntraalDemo`, first real sleep → wake (`infra/README.md` 4b and 4c), then `end(sleep-workflow)` and `end(wake-workflow)`. Results go here.
 - Then full cycle runs #2 and #3, cost cleanup checklist (ACTION_PLAN §6), auto-sleep only if everything is green.

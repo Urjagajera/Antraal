@@ -135,6 +135,34 @@ describe('planner handler', () => {
     expect(repo.projects.get('demo')!.status).toBe('sleeping-in-progress');
   });
 
+  it('lets the owner plan and approve again after a failed sleep', async () => {
+    sfn.on(StartExecutionCommand).resolves({ executionArn: `${ARN}:run1` });
+    const first = await draft();
+    Object.assign(repo.plans.get(`demo/${first}`)!, { state: 'partially-failed' });
+    Object.assign(repo.projects.get('demo')!, { status: 'error', activePlanId: first, errorMessage: 'AMI failed.' });
+    deps = { ...deps, now: () => new Date(NOW.getTime() + 60_000) };
+    const second = await draft();
+    expect((await approve(second)).statusCode).toBe(200);
+    expect(repo.projects.get('demo')).toMatchObject({ status: 'sleeping-in-progress', activePlanId: second, errorMessage: null });
+  });
+
+  it('makes no new plan when the failed sleep already terminated an instance', async () => {
+    const first = await draft();
+    Object.assign(repo.projects.get('demo')!, { status: 'error', activePlanId: first });
+    const refresh = async (_id: string, saved: Resource[]) => saved.filter((r) => r.resourceId !== 'i-app');
+    const r = await handlePlanner(event('POST /projects/{projectId}/plans', { projectId: 'demo' }), { ...deps, refresh });
+    expect(r.statusCode).toBe(409);
+    expect(body(r).error.message).toContain('i-app');
+    expect(repo.plans.size).toBe(1);
+  });
+
+  it('refuses a new plan after a failed wake, so "Try again" keeps working', async () => {
+    Object.assign(repo.projects.get('demo')!, { status: 'error', activePlanId: 'p1', wakePlanId: 'p1' });
+    const r = await handlePlanner(event('POST /projects/{projectId}/plans', { projectId: 'demo' }), deps);
+    expect(r.statusCode).toBe(409);
+    expect(body(r).error.message).toContain('Try again');
+  });
+
   it('rolls back to awake if the workflow cannot start', async () => {
     sfn.on(StartExecutionCommand).rejects(new Error('AccessDenied'));
     const planId = await draft();

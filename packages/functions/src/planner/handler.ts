@@ -8,9 +8,11 @@ import {
   SafetyError,
   approvePlan,
   buildPlan,
+  canPlanSleep,
   isSystemResource,
   type ApprovePlanResponse,
   type CreatePlanResponse,
+  type Project,
   type Resource,
 } from '@antraal/core';
 import { accountIdFromArn } from '../discovery/arn';
@@ -63,13 +65,31 @@ function defaultDeps(functionArn: string): PlannerDeps {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+function cannotPlan(project: Project): string {
+  return project.status === 'error'
+    ? 'The last wake failed, so the project is still asleep. Open its wake link and press "Try again".'
+    : `The project is ${project.status}; only an awake project can be put to sleep.`;
+}
+
 async function createPlan(projectId: string, event: APIGatewayProxyEventV2, deps: PlannerDeps) {
   const bundle = await deps.repo.getProjectBundle(projectId);
   if (!bundle) return apiError(404, 'not-found', 'Project not found.');
-  if (bundle.project.status !== 'awake') {
-    return apiError(409, 'conflict', `The project is ${bundle.project.status}; plans can only be made while it is awake.`);
-  }
+  if (!canPlanSleep(bundle.project)) return apiError(409, 'conflict', cannotPlan(bundle.project));
   const resources = await deps.refresh(projectId, bundle.resources);
+  if (bundle.project.status === 'error') {
+    // A wake only restores the instances of the last plan, so a new plan must not leave behind
+    // instances the failed sleep already terminated.
+    const live = new Set(resources.map((r) => r.resourceId));
+    const last = bundle.plans.find((p) => p.planId === bundle.project.activePlanId);
+    const slept = (last?.actions ?? []).filter((a) => a.kind === 'ec2-image-and-terminate' && !live.has(a.resourceId));
+    if (slept.length > 0) {
+      return apiError(
+        409,
+        'conflict',
+        `The last sleep already terminated ${slept.map((a) => a.resourceId).join(', ')}. A new plan would leave it out of the next wake, so none was made. Its AMI is kept; see the audit log.`,
+      );
+    }
+  }
   await deps.repo.replaceResources(projectId, bundle.resources, resources);
   const now = deps.now().toISOString();
   const plan = buildPlan({ projectId, planId: deps.newId(), resources, now });
@@ -117,9 +137,7 @@ async function approve(projectId: string, planId: string, event: APIGatewayProxy
   const systemIds = new Set(bundle.resources.filter((r) => isSystemResource(r.tags)).map((r) => r.resourceId));
   const bad = stored.actions.find((a) => DESTRUCTIVE_ACTION_KINDS.includes(a.kind) && systemIds.has(a.resourceId));
   if (bad) return apiError(409, 'system-resource', `${bad.resourceId} belongs to Antraal and cannot be put to sleep.`);
-  if (bundle.project.status !== 'awake') {
-    return apiError(409, 'conflict', `The project is ${bundle.project.status}; only an awake project can be put to sleep.`);
-  }
+  if (!canPlanSleep(bundle.project)) return apiError(409, 'conflict', cannotPlan(bundle.project));
 
   const now = deps.now().toISOString();
   let approved;
@@ -129,7 +147,7 @@ async function approve(projectId: string, planId: string, event: APIGatewayProxy
     if (e instanceof SafetyError) return apiError(409, 'conflict', e.message);
     throw e;
   }
-  if ((await deps.repo.approve(approved, now)) === 'conflict') {
+  if ((await deps.repo.approve(approved, now, bundle.project.status)) === 'conflict') {
     return apiError(409, 'conflict', 'This plan was already approved, or the project changed. Reload and try again.');
   }
 
@@ -172,7 +190,7 @@ async function approve(projectId: string, planId: string, event: APIGatewayProxy
     action: 'ApprovePlan',
     resourceId: null,
     result: 'success',
-    before: { state: 'draft', projectStatus: 'awake' },
+    before: { state: 'draft', projectStatus: bundle.project.status },
     after: { state: 'executing', projectStatus: 'sleeping-in-progress', executionArn },
     details: null,
   }));

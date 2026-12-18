@@ -18,6 +18,7 @@ import {
   type AuditEntry,
   type Plan,
   type Project,
+  type ProjectStatus,
   type Resource,
 } from '@antraal/core';
 import { isConditionalCheckFailed } from './db';
@@ -38,10 +39,10 @@ export interface Repo {
   putPlan(plan: Plan): Promise<void>;
   getPlan(projectId: string, planId: string): Promise<Plan | null>;
   /**
-   * Atomically: plan draft -> approved, project awake -> sleeping-in-progress (activePlanId set).
-   * Returns 'conflict' if either condition no longer holds (double click, project not awake).
+   * Atomically: plan draft -> approved, project `from` -> sleeping-in-progress (activePlanId set).
+   * Returns 'conflict' if either condition no longer holds (double click, status changed).
    */
-  approve(plan: Plan, nowIso: string): Promise<'ok' | 'conflict'>;
+  approve(plan: Plan, nowIso: string, from: ProjectStatus): Promise<'ok' | 'conflict'>;
   markPlanExecuting(projectId: string, planId: string, executionArn: string): Promise<void>;
   /** The sleep could not start: plan failed, project back to awake. */
   markApprovalFailed(projectId: string, planId: string, nowIso: string): Promise<void>;
@@ -203,7 +204,7 @@ export class DynamoRepo implements Repo {
     return res.Item ? strip<Plan>(res.Item) : null;
   }
 
-  async approve(plan: Plan, nowIso: string): Promise<'ok' | 'conflict'> {
+  async approve(plan: Plan, nowIso: string, from: ProjectStatus): Promise<'ok' | 'conflict'> {
     try {
       await this.db.send(
         new TransactWriteCommand({
@@ -222,10 +223,10 @@ export class DynamoRepo implements Repo {
               Update: {
                 TableName: this.table,
                 Key: { PK: projectPk(plan.projectId), SK: SK_META },
-                UpdateExpression: 'SET #status = :going, activePlanId = :plan, updatedAt = :now',
-                ConditionExpression: '#status = :awake',
+                UpdateExpression: 'SET #status = :going, activePlanId = :plan, errorMessage = :none, updatedAt = :now',
+                ConditionExpression: '#status = :from',
                 ExpressionAttributeNames: { '#status': 'status' },
-                ExpressionAttributeValues: { ':going': 'sleeping-in-progress', ':awake': 'awake', ':plan': plan.planId, ':now': nowIso },
+                ExpressionAttributeValues: { ':going': 'sleeping-in-progress', ':from': from, ':none': null, ':plan': plan.planId, ':now': nowIso },
               },
             },
           ],

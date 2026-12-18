@@ -10,3 +10,4 @@ export * from './steps';
 export * from './safety';
 export * from './wakeLock';
 export * from './appUrl';
+export * from './projectState';

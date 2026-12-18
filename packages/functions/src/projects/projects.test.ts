@@ -129,7 +129,7 @@ describe('projects handler', () => {
     const { projectId } = body(await handleProjects(event('POST /projects', { body: createBody() }), deps));
     const plan = buildPlan({ projectId, planId: 'p1', resources: repo.resources.get(projectId)!, now: NOW.toISOString() });
     await repo.putPlan(plan);
-    await repo.approve({ ...plan, approvedAt: NOW.toISOString(), approvedBy: 'user:admin-1' }, NOW.toISOString());
+    await repo.approve({ ...plan, approvedAt: NOW.toISOString(), approvedBy: 'user:admin-1' }, NOW.toISOString(), 'awake');
     await repo.markPlanExecuting(projectId, 'p1', 'arn:aws:states:ap-south-1:1:execution:Sleep:x');
     const step = (resourceId: string, action: string, at: string, result: AuditEntry['result'] = 'success') =>
       repo.writeAudit({ projectId, timestamp: at, auditId: `${resourceId}-${action}`, actor: SLEEP_WORKFLOW_ACTOR, action, resourceId, result, before: null, after: null, details: result === 'failure' ? 'CreateSnapshot failed' : null });

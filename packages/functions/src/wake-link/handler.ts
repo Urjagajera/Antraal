@@ -7,6 +7,7 @@ import {
   SK_META,
   acquireWakeLockParams,
   attachExecutionParams,
+  canRetryWake,
   isWakeLockHeld,
   nowEpochSeconds,
   projectPk,
@@ -101,11 +102,6 @@ async function touchLastVisit(deps: WakeDeps, projectId: string): Promise<void> 
   } catch (e) {
     console.warn('could not record visit', e);
   }
-}
-
-/** A failed wake can be tried again; a failed sleep cannot (see Project.wakePlanId). */
-function canRetryWake(project: Project): boolean {
-  return project.activePlanId !== null && project.wakePlanId === project.activePlanId;
 }
 
 /** Conditional status change, so a visit never overwrites what the workflow just wrote. */

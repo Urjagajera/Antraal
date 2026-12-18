@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { sumCosts } from '@antraal/core';
+import { canPlanSleep, canRetryWake, sumCosts } from '@antraal/core';
 import { api } from '../api';
 import { ResourceTable } from '../components/ResourceTable';
-import { Button, Card, Cost, ErrorBox, EstimatedNote, Loading, Mono, PageHeader, StatusBadge } from '../components/ui';
+import { Button, Card, Cost, ErrorBox, EstimatedNote, Loading, Mono, Notice, PageHeader, StatusBadge } from '../components/ui';
 import { WakeLink } from '../components/WakeLink';
 import { useAsync } from '../lib';
 
@@ -51,12 +51,22 @@ export function ProjectPage() {
             <Link to={`/projects/${projectId}/audit`} className="text-sm font-medium text-muted hover:text-ink hover:underline">
               Audit log
             </Link>
-            <Button onClick={makePlan} disabled={planning || project.status !== 'awake'}>
+            <Button onClick={makePlan} disabled={planning || !canPlanSleep(project)}>
               {planning ? 'Planning…' : 'Plan sleep (dry run)'}
             </Button>
           </>
         }
       />
+
+      {project.errorMessage && (
+        <div className="mb-6">
+          <Notice tone="amber" title={project.status === 'sleeping' ? 'Asleep, with something left over' : 'Needs your attention'}>
+            {project.errorMessage}
+            {project.status === 'error' &&
+              (canRetryWake(project) ? ' Open the wake link above and press “Try again”.' : ' You can plan a new sleep for what is still running.')}
+          </Notice>
+        </div>
+      )}
 
       {planError && (
         <div className="mb-6">

@@ -44,12 +44,12 @@ export class MemoryRepo implements Repo {
     const p = this.plans.get(`${projectId}/${planId}`);
     return p ? this.clone(p) : null;
   }
-  async approve(plan: Plan, nowIso: string) {
+  async approve(plan: Plan, nowIso: string, from: Project['status']) {
     const stored = this.plans.get(`${plan.projectId}/${plan.planId}`);
     const project = this.projects.get(plan.projectId);
-    if (!stored || stored.state !== 'draft' || !project || project.status !== 'awake') return 'conflict' as const;
+    if (!stored || stored.state !== 'draft' || !project || project.status !== from) return 'conflict' as const;
     Object.assign(stored, { state: 'approved', approvedAt: plan.approvedAt, approvedBy: plan.approvedBy });
-    Object.assign(project, { status: 'sleeping-in-progress', activePlanId: plan.planId, updatedAt: nowIso });
+    Object.assign(project, { status: 'sleeping-in-progress', activePlanId: plan.planId, errorMessage: null, updatedAt: nowIso });
     return 'ok' as const;
   }
   async markPlanExecuting(projectId: string, planId: string, executionArn: string) {

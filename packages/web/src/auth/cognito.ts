@@ -13,12 +13,12 @@ import {
 export type SignInResult = { kind: 'signed-in'; email: string } | { kind: 'new-password-required' };
 
 export interface CognitoAuth {
-  /** The signed-in user, refreshing tokens if needed; null if nobody is signed in. */
+  /** The signed-in user, refreshing tokens if needed; null if nobody is signed in. Rejects if Cognito cannot be reached. */
   currentUser(): Promise<{ email: string } | null>;
   signIn(email: string, password: string): Promise<SignInResult>;
   /** First sign-in with the temporary password from the admin: set a permanent one. */
   completeNewPassword(newPassword: string): Promise<{ email: string }>;
-  /** Valid access token or null (signed out / refresh failed). */
+  /** Valid access token, or null if signed out. Rejects if Cognito cannot be reached. */
   getAccessToken(): Promise<string | null>;
   signOut(): void;
 }
@@ -28,6 +28,12 @@ function emailOf(session: CognitoUserSession, fallback: string): string {
   return typeof email === 'string' ? email : fallback;
 }
 
+/** Errors that say nothing about whether the session is still valid. */
+const TEMPORARY = new Set(['NetworkError', 'TooManyRequestsException', 'InternalErrorException']);
+export function isTemporary(e: unknown): boolean {
+  return TEMPORARY.has((e as { code?: string } | null)?.code ?? '');
+}
+
 export function createCognitoAuth(userPoolId: string, clientId: string): CognitoAuth {
   const pool = new CognitoUserPool({ UserPoolId: userPoolId, ClientId: clientId });
   let pending: { user: CognitoUser; email: string } | null = null;
@@ -35,8 +41,12 @@ export function createCognitoAuth(userPoolId: string, clientId: string): Cognito
   function session(): Promise<CognitoUserSession | null> {
     const user = pool.getCurrentUser();
     if (!user) return Promise.resolve(null);
-    return new Promise((resolve) => {
-      user.getSession((err: Error | null, s: CognitoUserSession | null) => resolve(err || !s?.isValid() ? null : s));
+    return new Promise((resolve, reject) => {
+      user.getSession((err: Error | null, s: CognitoUserSession | null) => {
+        // A dropped connection is not a sign-out: the stored tokens are still good, so let the caller retry.
+        if (isTemporary(err)) reject(new Error('Could not reach the sign-in service. Check your connection and try again.'));
+        else resolve(err || !s?.isValid() ? null : s);
+      });
     });
   }
 

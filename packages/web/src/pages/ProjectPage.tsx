@@ -4,6 +4,7 @@ import { sumCosts } from '@antraal/core';
 import { api } from '../api';
 import { ResourceTable } from '../components/ResourceTable';
 import { Button, Card, Cost, ErrorBox, EstimatedNote, Loading, Mono, PageHeader, StatusBadge } from '../components/ui';
+import { WakeLink } from '../components/WakeLink';
 import { useAsync } from '../lib';
 
 export function ProjectPage() {
@@ -41,7 +42,7 @@ export function ProjectPage() {
         }
         subtitle={
           <>
-            Wake link <Mono>/w/{project.projectId}</Mono> · app on {project.appScheme}, port {project.appPort}, path{' '}
+            Wake link <WakeLink projectId={project.projectId} /> · app on {project.appScheme}, port {project.appPort}, path{' '}
             <Mono>{project.appPath}</Mono> · health check <Mono>{project.healthCheckPath}</Mono>
           </>
         }

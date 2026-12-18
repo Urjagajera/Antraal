@@ -1,3 +1,4 @@
+import { ASG_TAG_KEY } from './constants';
 import { AP_SOUTH_1_PRICES, estimateMonthlyCost, estimateSnapshotMonthlyCost, sumCosts } from './pricing';
 import type { PriceTable } from './pricing';
 import { categoryOf, isSupported, isSystemResource } from './resources';
@@ -28,7 +29,7 @@ export interface BuildPlanInput {
  * - EC2 (EBS-backed): AMI (with reboot) then terminate; comes back on wake.
  * - EBS attached to an EC2 instance in this plan: covered by that instance's AMI.
  * - EBS unattached: snapshot then delete; not restored on wake (report only).
- * - Elastic IP: recorded then released; not re-allocated on wake.
+ * - Elastic IP: recorded then released, only if unused or its instance is slept in this plan.
  * - NAT Gateway / load balancer: warn only.
  * - Lambda, API Gateway, S3, DynamoDB: left untouched.
  * - Anything else (and RDS until the stretch works): unsupported, untouched.
@@ -58,6 +59,15 @@ export function buildPlan(input: BuildPlanInput): Plan {
   );
 
   const actions = resources.map((r) => buildAction(r, { prices, imagedInstanceIds, volumesById }));
+
+  // Terminating an instance also removes its attached volumes. Any that are not in the resource
+  // list must still be shown, so the approved plan covers everything that will be deleted (rule 3).
+  for (const r of resources) {
+    if (r.details.kind !== 'ec2-instance' || !imagedInstanceIds.has(r.resourceId)) continue;
+    for (const volumeId of r.details.attachedVolumeIds) {
+      if (!volumesById.has(volumeId)) actions.push(unlistedVolume(volumeId, r.resourceId));
+    }
+  }
 
   if (actions.some((a) => a.kind === 'ec2-image-and-terminate')) {
     warnings.push(BOOT_WARNING, IP_CHANGE_WARNING);
@@ -163,7 +173,27 @@ function buildAction(r: Resource, ctx: Ctx): PlanAction {
       };
     }
 
-    case 'elastic-ip':
+    case 'elastic-ip': {
+      if (r.details.kind !== 'elastic-ip') return unsupported(r, before, 'Elastic IP details are missing.');
+      const { inUseBy, associatedInstanceId } = r.details;
+      if (inUseBy) {
+        return {
+          ...base,
+          kind: 'warn-only',
+          restorePoint: 'none',
+          restoredOnWake: false,
+          estCostBefore: before,
+          estCostAfter: before,
+          notes: [`In use by ${inUseBy} (for example a NAT gateway), which keeps running. Left untouched.`],
+        };
+      }
+      if (associatedInstanceId && !ctx.imagedInstanceIds.has(associatedInstanceId)) {
+        return unsupported(
+          r,
+          before,
+          `Attached to ${associatedInstanceId}, which is not being put to sleep in this plan. Left untouched.`,
+        );
+      }
       return {
         ...base,
         kind: 'eip-record-and-release',
@@ -176,6 +206,7 @@ function buildAction(r: Resource, ctx: Ctx): PlanAction {
           'Not re-allocated on wake: the new instance gets an automatic public IP and the wake link redirects to it.',
         ],
       };
+    }
 
     case 'rds-instance':
       if (!isSupported('rds-instance')) {
@@ -226,10 +257,30 @@ function ec2Problem(r: Resource): string | null {
   if (r.details.rootDeviceType !== 'ebs') {
     return 'Instance-store root volume: an AMI would not keep its data. Left untouched.';
   }
+  if (r.tags[ASG_TAG_KEY]) {
+    return `Belongs to Auto Scaling group "${r.tags[ASG_TAG_KEY]}", which would launch a replacement right away. Left untouched.`;
+  }
   if (r.details.state !== 'running' && r.details.state !== 'stopped') {
     return `Instance is ${r.details.state}; only running or stopped instances can be put to sleep.`;
   }
   return null;
+}
+
+/** A volume attached to a slept instance that is missing from the project's resource list. */
+function unlistedVolume(volumeId: string, instanceId: string): PlanAction {
+  return {
+    resourceId: volumeId,
+    resourceType: 'ebs-volume',
+    kind: 'ebs-covered-by-ami',
+    restorePoint: 'ami',
+    restoredOnWake: true,
+    estCostBefore: null,
+    estCostAfter: 0,
+    notes: [
+      `Not in your resource list, but attached to ${instanceId}: it is saved in that instance's AMI and deleted with it.`,
+      'Detach it before sleeping if you want to keep it as it is.',
+    ],
+  };
 }
 
 /** AMI storage cost: snapshots of every attached volume (upper bound, full size). */

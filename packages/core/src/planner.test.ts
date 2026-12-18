@@ -101,3 +101,30 @@ describe('buildPlan edge cases', () => {
     expect(actionFor(plan([rds]), 'db-1').kind).toBe('unsupported');
   });
 });
+
+describe('buildPlan never deletes more than it shows', () => {
+  it('lists an attached volume that the owner left out of the project', () => {
+    const p = plan([ec2({}, { attachedVolumeIds: ['vol-root', 'vol-data'] }), volume('vol-root', 'i-app', 8)]);
+    expect(actionFor(p, 'vol-data')).toMatchObject({ kind: 'ebs-covered-by-ami', restorePoint: 'ami', estCostBefore: null });
+    expect(actionFor(p, 'vol-data').notes.join(' ')).toContain('deleted with it');
+  });
+
+  it('does not add volumes of an instance that is not slept', () => {
+    const p = plan([ec2({}, { rootDeviceType: 'instance-store', attachedVolumeIds: ['vol-data'] })]);
+    expect(p.actions.map((a) => a.resourceId)).toEqual(['i-app']);
+  });
+
+  it('leaves an Elastic IP alone while something that keeps running uses it', () => {
+    const nat = eip(null);
+    nat.details = { ...nat.details, inUseBy: 'eni-nat' } as typeof nat.details;
+    expect(actionFor(plan([nat]), 'eipalloc-1')).toMatchObject({ kind: 'warn-only', restorePoint: 'none' });
+    expect(actionFor(plan([eip('i-other')]), 'eipalloc-1').kind).toBe('unsupported');
+  });
+
+  it('does not sleep an instance that belongs to an Auto Scaling group', () => {
+    const p = plan([ec2({ tags: { 'aws:autoscaling:groupName': 'web' } }), volume('vol-root', 'i-app', 8), eip('i-app')]);
+    expect(actionFor(p, 'i-app').kind).toBe('unsupported');
+    expect(actionFor(p, 'i-app').notes.join(' ')).toContain('Auto Scaling');
+    expect(p.actions.some((a) => a.kind === 'eip-record-and-release' || a.kind === 'ebs-snapshot-and-delete')).toBe(false);
+  });
+});

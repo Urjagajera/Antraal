@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { PlanActionKind, ProjectStatus, ResourceCategory, ResourceType, RestorePointKind } from '@antraal/core';
+import type { PlanActionKind, ProgressResponse, ProjectStatus, ResourceCategory, ResourceType, RestorePointKind } from '@antraal/core';
 
 /** Loads data on mount and when deps change; `reload` refetches. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -80,6 +80,36 @@ export const RESTORE_LABEL: Record<RestorePointKind, string> = {
   'manifest-only': 'Saved record',
   none: '—',
 };
+
+/** The link to share. It is served by the API, not by the dashboard's own address. */
+export function wakeLinkUrl(apiUrl: string, projectId: string): string {
+  return `${apiUrl.trim().replace(/\/+$/, '')}/w/${encodeURIComponent(projectId)}`;
+}
+
+/** Headline of the progress page. Only claims success when every planned resource was slept. */
+export function sleepSummary(
+  executionStatus: ProgressResponse['executionStatus'],
+  projectStatus: ProjectStatus,
+  slept: number,
+  planned: number,
+): { text: string; ok: boolean; problem: boolean } {
+  switch (executionStatus) {
+    case null:
+      return { text: 'Not started', ok: false, problem: false };
+    case 'RUNNING':
+      return { text: 'Working…', ok: false, problem: false };
+    case 'SUCCEEDED': {
+      if (slept < planned) {
+        const n = planned - slept;
+        return { text: `Finished with problems: ${n} of ${planned} resources may still be running and costing money.`, ok: false, problem: true };
+      }
+      if (projectStatus === 'sleeping') return { text: 'Done. Everything is asleep.', ok: true, problem: false };
+      return { text: 'This sleep finished. The project has changed since then.', ok: false, problem: false };
+    }
+    default:
+      return { text: `Stopped: ${executionStatus.toLowerCase().replace('_', ' ')}`, ok: false, problem: true };
+  }
+}
 
 export function resourceTitle(r: { name: string | null; resourceId: string }): string {
   return r.name ?? r.resourceId;

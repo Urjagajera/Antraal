@@ -34,6 +34,9 @@ export class MemoryRepo implements Repo {
     this.resources.set(project.projectId, this.clone(resources));
     return 'ok' as const;
   }
+  async replaceResources(projectId: string, _previous: Resource[], next: Resource[]) {
+    this.resources.set(projectId, this.clone(next));
+  }
   async putPlan(plan: Plan) {
     this.plans.set(`${plan.projectId}/${plan.planId}`, this.clone(plan));
   }
@@ -51,7 +54,7 @@ export class MemoryRepo implements Repo {
   }
   async markPlanExecuting(projectId: string, planId: string, executionArn: string) {
     const p = this.plans.get(`${projectId}/${planId}`);
-    if (!p || p.state !== 'approved') throw Object.assign(new Error('condition failed'), { name: 'ConditionalCheckFailedException' });
+    if (!p || (p.state !== 'approved' && p.state !== 'executing')) throw Object.assign(new Error('condition failed'), { name: 'ConditionalCheckFailedException' });
     Object.assign(p, { state: 'executing', executionArn });
   }
   async markApprovalFailed(projectId: string, planId: string, nowIso: string) {

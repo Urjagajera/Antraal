@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { api } from '../api';
-import { Card, Cost, ErrorBox, EstimatedNote, Loading, Mono, PageHeader, StatusBadge } from '../components/ui';
+import { Card, Cost, ErrorBox, EstimatedNote, Loading, PageHeader, StatusBadge } from '../components/ui';
+import { WakeLink } from '../components/WakeLink';
 import { useAsync } from '../lib';
 
 export function ProjectsPage() {
@@ -65,7 +66,7 @@ export function ProjectsPage() {
                       <Cost value={p.estMonthlyCostAsleep} />
                     </td>
                     <td className="px-5 py-4">
-                      <Mono>{p.wakeLinkPath}</Mono>
+                      <WakeLink projectId={p.projectId} />
                     </td>
                   </tr>
                 ))}

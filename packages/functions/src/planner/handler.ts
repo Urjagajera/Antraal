@@ -1,5 +1,7 @@
+import { EC2Client } from '@aws-sdk/client-ec2';
+import { ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
-import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from 'aws-lambda';
 import {
   DESTRUCTIVE_ACTION_KINDS,
   REGION,
@@ -9,7 +11,10 @@ import {
   isSystemResource,
   type ApprovePlanResponse,
   type CreatePlanResponse,
+  type Resource,
 } from '@antraal/core';
+import { accountIdFromArn } from '../discovery/arn';
+import { refreshResources } from '../discovery/refresh';
 import { docClient, tableName } from '../lib/db';
 import { apiError, callerId, json } from '../lib/http';
 import { newId } from '../lib/ids';
@@ -25,23 +30,30 @@ import { DynamoRepo, type Repo } from '../lib/repo';
  * DynamoDB transaction); no action may target an antraal:system resource; the workflow gets
  * only { projectId, planId } and must re-check every action against the stored approved plan.
  *
- * Env: TABLE_NAME, SLEEP_STATE_MACHINE_ARN. IAM: dynamodb Query/GetItem/PutItem/UpdateItem on
- * the table (TransactWriteItems uses UpdateItem), states:StartExecution on SleepProject.
+ * Env: TABLE_NAME, SLEEP_STATE_MACHINE_ARN. IAM: dynamodb Query/GetItem/PutItem/UpdateItem/
+ * BatchWriteItem on the table (TransactWriteItems uses UpdateItem), states:StartExecution on
+ * SleepProject, ec2:DescribeInstances/DescribeVolumes/DescribeAddresses (read the live state).
  */
 
 export interface PlannerDeps {
   repo: Repo;
   sfn: Pick<SFNClient, 'send'>;
+  /** Live resources from AWS (discovery/refresh.ts). */
+  refresh: (projectId: string, saved: Resource[]) => Promise<Resource[]>;
   stateMachineArn: string;
   now: () => Date;
   newId: () => string;
 }
 
 let defaults: PlannerDeps | undefined;
-function defaultDeps(): PlannerDeps {
-  defaults ??= {
+function defaultDeps(functionArn: string): PlannerDeps {
+  const region = process.env['AWS_REGION'] ?? REGION;
+  if (defaults) return defaults;
+  const clients = { ec2: new EC2Client({ region }), tagging: new ResourceGroupsTaggingAPIClient({ region }) };
+  defaults = {
     repo: new DynamoRepo(docClient(), tableName()),
-    sfn: new SFNClient({ region: process.env['AWS_REGION'] ?? REGION }),
+    sfn: new SFNClient({ region }),
+    refresh: (projectId, saved) => refreshResources(projectId, saved, clients, { region, accountId: accountIdFromArn(functionArn) }),
     stateMachineArn: process.env['SLEEP_STATE_MACHINE_ARN'] ?? '',
     now: () => new Date(),
     newId,
@@ -57,8 +69,10 @@ async function createPlan(projectId: string, event: APIGatewayProxyEventV2, deps
   if (bundle.project.status !== 'awake') {
     return apiError(409, 'conflict', `The project is ${bundle.project.status}; plans can only be made while it is awake.`);
   }
+  const resources = await deps.refresh(projectId, bundle.resources);
+  await deps.repo.replaceResources(projectId, bundle.resources, resources);
   const now = deps.now().toISOString();
-  const plan = buildPlan({ projectId, planId: deps.newId(), resources: bundle.resources, now });
+  const plan = buildPlan({ projectId, planId: deps.newId(), resources, now });
   await deps.repo.putPlan(plan);
   await deps.repo.writeAudit({
     projectId,
@@ -93,6 +107,11 @@ async function approve(projectId: string, planId: string, event: APIGatewayProxy
   const bundle = await deps.repo.getProjectBundle(projectId);
   const stored = bundle?.plans.find((p) => p.planId === planId);
   if (!bundle || !stored) return apiError(404, 'not-found', 'Plan not found.');
+
+  // An older draft may describe resources that no longer exist (e.g. from before a wake).
+  if (stored.state === 'draft' && bundle.plans.some((p) => p.createdAt > stored.createdAt)) {
+    return apiError(409, 'conflict', 'There is a newer plan for this project. Open the latest plan, or make a new one.');
+  }
 
   // Safety rule 4, checked again at approval: no destructive action may touch Antraal itself.
   const systemIds = new Set(bundle.resources.filter((r) => isSystemResource(r.tags)).map((r) => r.resourceId));
@@ -143,8 +162,9 @@ async function approve(projectId: string, planId: string, event: APIGatewayProxy
     return apiError(500, 'internal', 'The sleep workflow could not start. Nothing was changed. Make a new plan to try again.');
   }
 
-  await deps.repo.markPlanExecuting(projectId, planId, executionArn);
-  await deps.repo.writeAudit({
+  // The sleep is running now: a bookkeeping problem must not be reported as "not started".
+  await bestEffort('save the execution ARN', deps.repo.markPlanExecuting(projectId, planId, executionArn));
+  await bestEffort('write the approval audit entry', deps.repo.writeAudit({
     projectId,
     timestamp: now,
     auditId: deps.newId(),
@@ -155,12 +175,20 @@ async function approve(projectId: string, planId: string, event: APIGatewayProxy
     before: { state: 'draft', projectStatus: 'awake' },
     after: { state: 'executing', projectStatus: 'sleeping-in-progress', executionArn },
     details: null,
-  });
+  }));
   const body: ApprovePlanResponse = { plan: { ...approved, state: 'executing', executionArn }, executionArn };
   return json(200, body);
 }
 
-export async function handlePlanner(event: APIGatewayProxyEventV2, deps: PlannerDeps = defaultDeps()): Promise<APIGatewayProxyStructuredResultV2> {
+async function bestEffort(what: string, work: Promise<unknown>): Promise<void> {
+  try {
+    await work;
+  } catch (e) {
+    console.error(`could not ${what}`, e);
+  }
+}
+
+export async function handlePlanner(event: APIGatewayProxyEventV2, deps: PlannerDeps): Promise<APIGatewayProxyStructuredResultV2> {
   try {
     const projectId = event.pathParameters?.['projectId'] ?? '';
     const planId = event.pathParameters?.['planId'];
@@ -181,4 +209,5 @@ export async function handlePlanner(event: APIGatewayProxyEventV2, deps: Planner
   }
 }
 
-export const handler = (event: APIGatewayProxyEventV2) => handlePlanner(event);
+export const handler = (event: APIGatewayProxyEventV2, context: Context) =>
+  handlePlanner(event, defaultDeps(context.invokedFunctionArn));

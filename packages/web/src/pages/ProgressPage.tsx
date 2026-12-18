@@ -4,7 +4,8 @@ import { SLEEP_STEP_LABEL, stepsForAction, type PlanAction, type ProgressRespons
 import { api } from '../api';
 import { SIMULATED_EXECUTION } from '../api/mock';
 import { Card, Cost, ErrorBox, Loading, Mono, Notice, PageHeader, StatusBadge, cx } from '../components/ui';
-import { ACTION_LABEL, TYPE_LABEL, useAsync } from '../lib';
+import { WakeLink } from '../components/WakeLink';
+import { ACTION_LABEL, TYPE_LABEL, sleepSummary, useAsync } from '../lib';
 
 const POLL_MS = 2500;
 
@@ -59,6 +60,9 @@ export function ProgressPage() {
   const { projectId = '' } = useParams();
   const project = useAsync(() => api.getProject(projectId), [projectId]);
   const { data: progress, error } = useProgress(projectId);
+  // The plan that was run, which is not always the newest one (a later dry run may exist).
+  const activePlanId = project.data?.project.activePlanId ?? null;
+  const activePlan = useAsync(() => (activePlanId ? api.getPlan(projectId, activePlanId) : Promise.resolve(null)), [projectId, activePlanId]);
 
   const finished = progress?.executionStatus !== 'RUNNING';
   // Refresh project and plan (status, costs) once the run ends.
@@ -70,10 +74,15 @@ export function ProgressPage() {
   if (project.loading && !project.data) return <Loading />;
   if (project.error || !project.data) return <ErrorBox error={project.error ?? new Error('Not found')} onRetry={project.reload} />;
 
-  const { project: p, resources, latestPlan } = project.data;
-  const actions = (latestPlan?.actions ?? []).filter((a) => stepsForAction(a.kind).length > 0);
+  if (activePlan.loading && !activePlan.data) return <Loading />;
+  if (activePlan.error) return <ErrorBox error={activePlan.error} onRetry={activePlan.reload} />;
+
+  const { project: p, resources } = project.data;
+  const plan = activePlan.data;
+  const actions = (plan?.actions ?? []).filter((a) => stepsForAction(a.kind).length > 0);
   const byId = new Map(progress?.resources.map((r) => [r.resourceId, r]) ?? []);
-  const doneCount = actions.filter((a) => byId.get(a.resourceId)?.status === 'succeeded' && byId.get(a.resourceId)?.step === 'delete').length;
+  const doneCount = actions.filter((a) => byId.get(a.resourceId)?.status === 'succeeded').length;
+  const summary = sleepSummary(progress?.executionStatus ?? null, progress?.projectStatus ?? p.status, doneCount, actions.length);
   const simulated = progress?.executionArn === SIMULATED_EXECUTION;
   const nameOf = (id: string) => resources.find((r) => r.resourceId === id)?.name ?? null;
 
@@ -127,22 +136,14 @@ export function ProgressPage() {
         <>
           <Card className="mb-6 p-5">
             <div className="flex items-baseline justify-between text-sm">
-              <span className="font-medium">
-                {progress.executionStatus === 'SUCCEEDED'
-                  ? 'Done. Everything is asleep.'
-                  : progress.executionStatus === 'RUNNING'
-                    ? 'Working…'
-                    : progress.executionStatus
-                      ? `Stopped: ${progress.executionStatus.toLowerCase().replace('_', ' ')}`
-                      : 'Not started'}
-              </span>
+              <span className={cx('font-medium', summary.problem && 'text-danger')}>{summary.text}</span>
               <span className="tabular-nums text-muted">
                 {doneCount} of {actions.length} resources
               </span>
             </div>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-line">
               <div
-                className={cx('h-full rounded-full transition-all duration-700', progress.executionStatus === 'FAILED' ? 'bg-danger' : 'bg-deep')}
+                className={cx('h-full rounded-full transition-all duration-700', summary.problem ? 'bg-danger' : 'bg-deep')}
                 style={{ width: `${Math.max(4, Math.round((doneCount / actions.length) * 100))}%` }}
               />
             </div>
@@ -154,14 +155,14 @@ export function ProgressPage() {
             ))}
           </div>
 
-          {progress.executionStatus === 'SUCCEEDED' && latestPlan && (
+          {summary.ok && plan && (
             <Card className="mt-8 p-6">
               <h2 className="font-medium">{p.name} is asleep</h2>
               <p className="mt-1 text-sm text-muted">
-                Estimated cost while asleep: <Cost value={latestPlan.costAfter} />. Share the wake link instead of the old IP address:
+                Estimated cost while asleep: <Cost value={plan.costAfter} />. Share the wake link instead of the old IP address:
               </p>
               <p className="mt-3 rounded-lg bg-paper px-4 py-3">
-                <Mono>/w/{p.projectId}</Mono>
+                <WakeLink projectId={p.projectId} />
               </p>
             </Card>
           )}

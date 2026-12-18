@@ -114,6 +114,17 @@ describe('projects handler', () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it('still shows progress when Step Functions has forgotten the execution', async () => {
+    sfn.on(DescribeExecutionCommand).rejects(Object.assign(new Error('gone'), { name: 'ExecutionDoesNotExist' }));
+    const { projectId } = body(await handleProjects(event('POST /projects', { body: createBody() }), deps));
+    const plan = buildPlan({ projectId, planId: 'p1', resources: demoProject(), now: NOW.toISOString() });
+    await repo.putPlan({ ...plan, state: 'completed', approvedAt: NOW.toISOString(), approvedBy: 'user:admin-1', executionArn: 'arn:old' });
+    Object.assign(repo.projects.get(projectId)!, { status: 'sleeping', activePlanId: 'p1' });
+    const r = await handleProjects(event('GET /projects/{projectId}/progress', { projectId }), deps);
+    expect(r.statusCode).toBe(200);
+    expect(body(r).executionStatus).toBe('SUCCEEDED');
+  });
+
   it('reports progress from workflow audit entries and the execution status', async () => {
     const { projectId } = body(await handleProjects(event('POST /projects', { body: createBody() }), deps));
     const plan = buildPlan({ projectId, planId: 'p1', resources: repo.resources.get(projectId)!, now: NOW.toISOString() });

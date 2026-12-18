@@ -234,6 +234,9 @@ export function createMockApi(options: { store?: KeyValueStore; delayMs?: number
       const s = load();
       const i = s.plans.findIndex((p) => p.projectId === projectId && p.planId === planId);
       if (i < 0) throw notFound('Plan');
+      if (s.plans[i]!.state === 'draft' && latestPlan(s, projectId)!.createdAt > s.plans[i]!.createdAt) {
+        throw new ApiRequestError('There is a newer plan for this project. Open the latest plan, or make a new one.', 409, 'conflict');
+      }
       let approved: Plan;
       try {
         approved = approveDraft(s.plans[i]!, 'user:mock', now().toISOString());

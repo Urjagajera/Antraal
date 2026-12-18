@@ -18,6 +18,9 @@ export const MANAGED_TAG_VALUE = 'true';
 /** Tag that records which Antraal project a recreated resource belongs to. */
 export const PROJECT_TAG_KEY = 'antraal:project';
 
+/** Set by AWS on instances launched by an Auto Scaling group. */
+export const ASG_TAG_KEY = 'aws:autoscaling:groupName';
+
 /**
  * How long a wake lock is valid before another wake may take it over.
  * A wake from AMI normally takes ~3-5 minutes; 20 minutes leaves headroom

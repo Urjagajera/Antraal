@@ -36,7 +36,7 @@ beforeEach(async () => {
   sfn.reset();
   repo = new MemoryRepo();
   await repo.createProject(project(), demoProject());
-  deps = { repo, sfn: new SFNClient({}), stateMachineArn: ARN, now: () => NOW, newId: () => `id${++n}` };
+  deps = { repo, sfn: new SFNClient({}), refresh: async (_id, saved) => saved, stateMachineArn: ARN, now: () => NOW, newId: () => `id${++n}` };
 });
 
 const body = (r: { body?: string }) => JSON.parse(r.body ?? '{}');
@@ -94,6 +94,45 @@ describe('planner handler', () => {
     expect(r.statusCode).toBe(409);
     expect(body(r).error.code).toBe('system-resource');
     expect(sfn.commandCalls(StartExecutionCommand)).toHaveLength(0);
+  });
+
+  it('plans the instance that runs now, not the one saved at creation', async () => {
+    const live = demoProject()
+      .filter((r) => r.type !== 'elastic-ip')
+      .map((r) => (r.resourceId === 'i-app' ? { ...r, resourceId: 'i-woken' } : r));
+    const planId = body(
+      await handlePlanner(event('POST /projects/{projectId}/plans', { projectId: 'demo' }), { ...deps, refresh: async () => live }),
+    ).plan.planId;
+    const ids = (await repo.getPlan('demo', planId))!.actions.map((a) => a.resourceId);
+    expect(ids).toContain('i-woken');
+    expect(ids).not.toContain('i-app');
+    expect(repo.resources.get('demo')!.map((r) => r.resourceId)).not.toContain('i-app');
+  });
+
+  it('makes no plan when AWS cannot be read', async () => {
+    const refresh = async () => Promise.reject(new Error('Throttled'));
+    const r = await handlePlanner(event('POST /projects/{projectId}/plans', { projectId: 'demo' }), { ...deps, refresh });
+    expect(r.statusCode).toBe(500);
+    expect(repo.plans.size).toBe(0);
+  });
+
+  it('refuses an older draft once a newer plan exists', async () => {
+    sfn.on(StartExecutionCommand).resolves({ executionArn: `${ARN}:run1` });
+    const old = await draft();
+    deps = { ...deps, now: () => new Date(NOW.getTime() + 60_000) };
+    const latest = await draft();
+    const r = await approve(old);
+    expect(r.statusCode).toBe(409);
+    expect(body(r).error.message).toContain('newer plan');
+    expect((await approve(latest)).statusCode).toBe(200);
+  });
+
+  it('reports success when the sleep started but saving the execution ARN failed', async () => {
+    sfn.on(StartExecutionCommand).resolves({ executionArn: `${ARN}:run1` });
+    const planId = await draft();
+    repo.markPlanExecuting = async () => Promise.reject(new Error('throttled'));
+    expect((await approve(planId)).statusCode).toBe(200);
+    expect(repo.projects.get('demo')!.status).toBe('sleeping-in-progress');
   });
 
   it('rolls back to awake if the workflow cannot start', async () => {

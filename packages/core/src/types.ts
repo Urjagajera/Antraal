@@ -37,6 +37,12 @@ export interface Project {
   currentAppUrl: string | null;
   /** The plan used for the last sleep; auto-sleep reuses it (stretch). */
   activePlanId: string | null;
+  /**
+   * The activePlanId a wake was last started for (set by the wake link). If it still equals
+   * activePlanId, an 'error' status means the *wake* failed, so waking again is safe. Otherwise
+   * the *sleep* failed and the old instance may still be running: never wake on top of it.
+   */
+  wakePlanId?: string | null;
   /** Auto-sleep after this many idle hours (stretch). `null` = off. */
   autoSleepHours: number | null;
   lastVisitAt: string | null;
@@ -121,6 +127,8 @@ export interface ElasticIpDetails {
   allocationId: string;
   publicIp: string;
   associatedInstanceId: string | null;
+  /** Network interface using it when that is not an instance (e.g. a NAT gateway). Never released. */
+  inUseBy?: string | null;
 }
 
 export interface RdsInstanceDetails {

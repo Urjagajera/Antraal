@@ -142,6 +142,29 @@ describe('discover from a stack', () => {
     for (const n of names) expect(n).toMatch(/^(Describe|List|Get|Lookup)/);
   });
 
+  it('follows nested stacks', async () => {
+    cfn.on(ListStackResourcesCommand, { StackName: 'DemoStack' }).resolves({
+      StackResourceSummaries: [
+        { ResourceType: 'AWS::CloudFormation::Stack', PhysicalResourceId: 'arn:nested', LogicalResourceId: 'N', ResourceStatus: 'CREATE_COMPLETE', LastUpdatedTimestamp: NOW },
+      ],
+    });
+    cfn.on(ListStackResourcesCommand, { StackName: 'arn:nested' }).resolves({
+      StackResourceSummaries: [
+        { ResourceType: 'AWS::EC2::Instance', PhysicalResourceId: 'i-app', LogicalResourceId: 'App', ResourceStatus: 'CREATE_COMPLETE', LastUpdatedTimestamp: NOW },
+      ],
+    });
+    const res = await discover([{ mode: 'stack', stackName: 'DemoStack' }], clients(), opts);
+    expect(res.resources.map((r) => r.resourceId)).toContain('i-app');
+  });
+
+  it('records when an Elastic IP is used by something other than an instance', async () => {
+    ec2.on(DescribeAddressesCommand).resolves({
+      Addresses: [{ AllocationId: 'eipalloc-1', PublicIp: '13.0.0.1', AssociationId: 'assoc-1', NetworkInterfaceId: 'eni-nat' }],
+    });
+    const res = await discover([{ mode: 'stack', stackName: 'DemoStack' }], clients(), opts);
+    expect(res.resources.find((r) => r.type === 'elastic-ip')!.details).toMatchObject({ associatedInstanceId: null, inUseBy: 'eni-nat' });
+  });
+
   it('skips an Antraal stack entirely (safety rule 4)', async () => {
     cfn.on(DescribeStacksCommand).resolves({
       Stacks: [{ StackName: 'AntraalCore', CreationTime: NOW, StackStatus: 'CREATE_COMPLETE', Tags: [{ Key: 'antraal:system', Value: 'true' }] }],

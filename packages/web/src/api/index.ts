@@ -12,6 +12,8 @@ export * from './types';
  */
 const env = import.meta.env as Record<string, string | undefined>;
 export const authConfig = authConfigFrom(env);
+/** API address, also the base of the public wake links; null in demo mode. */
+export const apiUrl: string | null = env['VITE_API_URL']?.trim() || null;
 export const auth: CognitoAuth | null =
   authConfig.kind === 'cognito' ? createCognitoAuth(authConfig.userPoolId, authConfig.clientId) : null;
 
@@ -25,6 +27,6 @@ export function onUnauthorized(listener: () => void): () => void {
 export const api: AntraalApi =
   authConfig.kind === 'none'
     ? createMockApi()
-    : createHttpApi(env['VITE_API_URL']!, async () => (auth ? auth.getAccessToken() : null), () =>
+    : createHttpApi(apiUrl!, async () => (auth ? auth.getAccessToken() : null), () =>
         unauthorizedListeners.forEach((l) => l()),
       );

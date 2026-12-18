@@ -46,7 +46,8 @@ export function estimateMonthlyCost(
   switch (resource.type) {
     case 'ec2-instance': {
       if (d.kind !== 'ec2-instance') return null;
-      const compute = monthly(prices.ec2.onDemandHourly[d.instanceType]);
+      // AWS does not charge compute for a stopped instance (its disks and public IP still cost).
+      const compute = d.state === 'stopped' ? 0 : monthly(prices.ec2.onDemandHourly[d.instanceType]);
       if (compute == null) return null;
       if (!d.publicIp) return compute;
       const ip = monthly(prices.publicIpv4.hourly);

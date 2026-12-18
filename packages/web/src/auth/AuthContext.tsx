@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let live = true;
     auth.currentUser().then(
       (u) => live && setStatus(u ? { kind: 'signed-in', email: u.email } : { kind: 'signed-out', reason: null }),
-      () => live && setStatus({ kind: 'signed-out', reason: null }),
+      (e: Error) => live && setStatus({ kind: 'signed-out', reason: e.message }),
     );
     const off = onUnauthorized(() => {
       auth?.signOut();

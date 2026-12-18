@@ -16,7 +16,7 @@ export type WakePageState =
   /** Being put to sleep right now; the page waits, then reloads (which starts a wake). */
   | { kind: 'sleeping-in-progress'; projectName: string }
   /** Wake failed or the project is in an error state. */
-  | { kind: 'error'; projectName: string; message: string }
+  | { kind: 'error'; projectName: string; message: string; /** Offer 'Try again', which starts a new wake. */ retry?: boolean }
   | { kind: 'not-found' };
 
 const STYLE = `
@@ -33,7 +33,7 @@ p{margin:0;color:#667070;font-size:15px;line-height:1.55}
 .err{margin-top:28px;padding:14px 16px;border:1px solid rgba(166,61,50,.3);background:#f8e5e1;color:#a63d32;border-radius:10px;font-size:14px;text-align:left}
 .foot{margin-top:40px;font-size:12px;color:#8a9292}
 .foot b{font-weight:600;color:#667070}
-button{margin-top:16px;font:inherit;font-size:14px;padding:8px 16px;border-radius:8px;border:1px solid #e3ddcf;background:#fffdf8;cursor:pointer}
+button,.btn{display:inline-block;margin-top:16px;color:inherit;text-decoration:none;font:inherit;font-size:14px;padding:8px 16px;border-radius:8px;border:1px solid #e3ddcf;background:#fffdf8;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.fill{transition:none}}
 `;
 
@@ -46,22 +46,20 @@ function script(totalSeconds: number, secondsLeft: number): string {
   var statusUrl = location.pathname.replace(/\\/+$/, '') + '/status';
   var total = ${totalSeconds}, left = ${secondsLeft}, start = Date.now();
   var fill = document.getElementById('fill'), msg = document.getElementById('msg'), eta = document.getElementById('eta');
-  var errBox = document.getElementById('err'), reloads = 0;
   function show(){
     var done = Math.min(0.95, 1 - Math.max(0, left - (Date.now() - start) / 1000) / total);
     fill.style.width = Math.max(4, Math.round(done * 100)) + '%';
     var s = Math.max(0, Math.round(left - (Date.now() - start) / 1000));
     eta.textContent = s > 0 ? 'about ' + (s >= 60 ? Math.ceil(s / 60) + ' min' : s + ' s') + ' left' : 'almost there…';
   }
-  function fail(text){ errBox.textContent = text; errBox.hidden = false; }
   function poll(){
     fetch(statusUrl, { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
       if (d.status === 'awake' && d.appUrl && /^https?:\\/\\//.test(d.appUrl)) {
         fill.style.width = '100%'; msg.textContent = 'Ready. Taking you there…';
         location.replace(d.appUrl); return;
       }
-      if (d.status === 'error') { fail(d.message || 'Something went wrong while waking up.'); return; }
-      if (d.status === 'sleeping' && reloads < 3) { reloads++; location.reload(); return; }
+      // The server renders the error page (with "Try again"), or starts the wake.
+      if (d.status === 'error' || d.status === 'sleeping') { location.reload(); return; }
       if (typeof d.estimatedSecondsLeft === 'number') { left = d.estimatedSecondsLeft; start = Date.now(); }
       if (d.message) msg.textContent = d.message;
       setTimeout(poll, 4000);
@@ -102,8 +100,7 @@ export function renderWakePage(state: WakePageState): string {
         `<h1>Waking up ${name}…</h1>
 <p id="msg">Starting the server again. You'll be taken to the app as soon as it answers.</p>
 <div class="bar" role="progressbar" aria-label="Wake progress"><div class="fill" id="fill"></div></div>
-<div class="meta"><span>Usually about ${Math.round(EXPECTED_WAKE_SECONDS / 60)} minutes</span><span id="eta" aria-live="polite"></span></div>
-<div class="err" id="err" role="alert" hidden></div>`,
+<div class="meta"><span>Usually about ${Math.round(EXPECTED_WAKE_SECONDS / 60)} minutes</span><span id="eta" aria-live="polite"></span></div>`,
         { refresh: true, script: script(EXPECTED_WAKE_SECONDS, Math.max(5, state.secondsLeft)) },
       );
     }
@@ -114,8 +111,7 @@ export function renderWakePage(state: WakePageState): string {
         `<h1>${name} is going to sleep right now</h1>
 <p id="msg">It will wake up again as soon as it has finished. This page keeps checking.</p>
 <div class="bar" role="progressbar" aria-label="Progress"><div class="fill" id="fill"></div></div>
-<div class="meta"><span>Please keep this page open</span><span id="eta" aria-live="polite"></span></div>
-<div class="err" id="err" role="alert" hidden></div>`,
+<div class="meta"><span>Please keep this page open</span><span id="eta" aria-live="polite"></span></div>`,
         { refresh: true, script: script(EXPECTED_WAKE_SECONDS, EXPECTED_WAKE_SECONDS) },
       );
     }
@@ -126,7 +122,7 @@ export function renderWakePage(state: WakePageState): string {
         `<h1>${name} could not wake up</h1>
 <p>Sorry, the app did not come back this time. The owner can see what went wrong in their Antraal dashboard.</p>
 <div class="err" role="alert">${escapeHtml(state.message)}</div>
-<button onclick="location.reload()">Try again</button>`,
+${state.retry ? '<a class="btn" href="?retry=1">Try again</a>' : '<button onclick="location.reload()">Check again</button>'}`,
       );
     }
     case 'not-found':

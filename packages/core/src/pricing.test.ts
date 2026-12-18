@@ -39,6 +39,12 @@ describe('estimateMonthlyCost', () => {
     expect(estimateMonthlyCost(ec2('1.2.3.4'), FAKE)).toBe(10.95);
   });
 
+  it('EC2: a stopped instance has no compute cost, only its public IP', () => {
+    const stopped = ec2('1.2.3.4');
+    stopped.details.state = 'stopped';
+    expect(estimateMonthlyCost(stopped, FAKE)).toBe(3.65);
+  });
+
   it('returns null instead of guessing when a price is missing', () => {
     expect(estimateMonthlyCost(ec2(null, 'm5.large'), FAKE)).toBeNull();
   });

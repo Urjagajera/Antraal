@@ -158,13 +158,35 @@ async function getProgress(projectId: string, deps: ProjectsDeps) {
 
   let executionStatus: ProgressResponse['executionStatus'] = null;
   if (plan?.executionArn) {
-    const exec = await deps.sfn.send(new DescribeExecutionCommand({ executionArn: plan.executionArn }));
-    executionStatus = (exec.status as ProgressResponse['executionStatus']) ?? null;
-  } else if (plan?.state === 'approved') {
-    executionStatus = 'RUNNING'; // approved, execution starting
+    try {
+      const exec = await deps.sfn.send(new DescribeExecutionCommand({ executionArn: plan.executionArn }));
+      executionStatus = (exec.status as ProgressResponse['executionStatus']) ?? null;
+    } catch (e) {
+      // Step Functions forgets old executions, and all of them when the state machine is replaced.
+      if ((e as { name?: string }).name !== 'ExecutionDoesNotExist') throw e;
+      executionStatus = statusFromPlan(plan) === 'RUNNING' ? 'ABORTED' : statusFromPlan(plan);
+    }
+  } else if (plan) {
+    executionStatus = statusFromPlan(plan); // approved, execution starting
   }
   const audits = plan?.approvedAt ? await deps.repo.auditSince(projectId, plan.approvedAt) : [];
   return json(200, buildProgress({ plan, projectStatus: project.status, audits, executionStatus }));
+}
+
+/** What the stored plan says about its run, when Step Functions cannot tell. */
+function statusFromPlan(plan: Plan): ProgressResponse['executionStatus'] {
+  switch (plan.state) {
+    case 'draft':
+      return null;
+    case 'approved':
+    case 'executing':
+      return 'RUNNING';
+    case 'completed':
+    case 'partially-failed':
+      return 'SUCCEEDED';
+    case 'failed':
+      return 'FAILED';
+  }
 }
 
 export async function handleProjects(event: APIGatewayProxyEventV2, deps: ProjectsDeps = defaultDeps()): Promise<APIGatewayProxyStructuredResultV2> {

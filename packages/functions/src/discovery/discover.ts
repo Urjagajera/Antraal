@@ -77,7 +77,7 @@ export const CLOUDTRAIL_EVENTS: Record<string, string[]> = {
  */
 const CONFIG_TYPE_PREFIXES = [
   'AWS::CDK::',
-  'AWS::CloudFormation::',
+  'AWS::CloudFormation::', // nested stacks are followed in fromStack
   'AWS::IAM::',
   'AWS::EC2::SecurityGroup',
   'AWS::EC2::VPC',
@@ -105,7 +105,7 @@ export function isConfigType(awsType: string): boolean {
   return CONFIG_TYPE_PREFIXES.some((p) => awsType.startsWith(p));
 }
 
-interface Candidate {
+export interface Candidate {
   awsType: string;
   /** Native ID; for stack EIPs this may be the public IP. */
   id: string;
@@ -151,10 +151,42 @@ export async function discover(
     }
   }
 
+  const { resources, gone } = await resolveCandidates(candidates, clients, opts);
+
+  // 3. Safety rule 4: drop Antraal's own resources.
+  const result = resources.filter((r) => {
+    if (isSystemResource(r.tags)) {
+      skippedSystem++;
+      return false;
+    }
+    return true;
+  });
+
+  if (gone > 0) warnings.push(`${gone} resource(s) no longer exist (terminated or deleted) and were left out.`);
+  if (skippedConfig > 0) {
+    warnings.push(`${skippedConfig} configuration resource(s) (IAM, security groups, VPC wiring, API stages) were skipped: they cost nothing on their own.`);
+  }
+  if (result.length === 0) warnings.push('No resources were found for these sources.');
+
+  const order = { supported: 0, 'warn-only': 1, 'near-zero': 2, unsupported: 3 } as const;
+  result.sort((a, b) => order[a.category] - order[b.category] || a.type.localeCompare(b.type) || a.resourceId.localeCompare(b.resourceId));
+
+  return { resources: result, skippedSystemResourceCount: skippedSystem, warnings };
+}
+
+/**
+ * Reads the live state of candidates from AWS: instances with their attached volumes and
+ * Elastic IPs, and tags for everything else. Also used to refresh a project before planning.
+ */
+export async function resolveCandidates(
+  candidates: ReadonlyMap<string, Candidate>,
+  clients: Pick<DiscoveryClients, 'ec2' | 'tagging'>,
+  opts: Pick<DiscoverOptions, 'region' | 'accountId'>,
+): Promise<{ resources: DiscoveredResource[]; gone: number }> {
   const all = [...candidates.values()];
   const byType = (t: string) => all.filter((c) => c.awsType === t);
 
-  // 2. EC2: describe instances, then their attached volumes and Elastic IPs (always included).
+  // EC2: describe instances, then their attached volumes and Elastic IPs (always included).
   const instances = await describeInstances(byType('AWS::EC2::Instance').map((c) => c.id), clients.ec2);
   const viaOf = (type: string, id: string) => candidates.get(`${type}|${id}`)?.via ?? 'manual';
   const resources: DiscoveredResource[] = [];
@@ -263,6 +295,7 @@ export async function discover(
           allocationId: id,
           publicIp: a.PublicIp ?? 'unknown',
           associatedInstanceId: a.InstanceId ?? null,
+          inUseBy: a.AssociationId && !a.InstanceId ? (a.NetworkInterfaceId ?? 'another resource') : null,
         },
       }),
     );
@@ -270,7 +303,7 @@ export async function discover(
   const foundEipKeys = new Set(addresses.flatMap((a) => [a.AllocationId, a.PublicIp]));
   gone += eipCandidates.filter((c) => !foundEipKeys.has(c.id)).length;
 
-  // 3. Everything else: generic, with tags from the Tagging API (needed for the system check).
+  // Everything else: generic, with tags from the Tagging API (needed for the system check).
   const ec2Types = new Set(['AWS::EC2::Instance', 'AWS::EC2::Volume', 'AWS::EC2::EIP']);
   const others = all.filter((c) => !ec2Types.has(c.awsType));
   const needTags = others
@@ -288,25 +321,7 @@ export async function discover(
     );
   }
 
-  // 4. Safety rule 4: drop Antraal's own resources.
-  const result = resources.filter((r) => {
-    if (isSystemResource(r.tags)) {
-      skippedSystem++;
-      return false;
-    }
-    return true;
-  });
-
-  if (gone > 0) warnings.push(`${gone} resource(s) no longer exist (terminated or deleted) and were left out.`);
-  if (skippedConfig > 0) {
-    warnings.push(`${skippedConfig} configuration resource(s) (IAM, security groups, VPC wiring, API stages) were skipped: they cost nothing on their own.`);
-  }
-  if (result.length === 0) warnings.push('No resources were found for these sources.');
-
-  const order = { supported: 0, 'warn-only': 1, 'near-zero': 2, unsupported: 3 } as const;
-  result.sort((a, b) => order[a.category] - order[b.category] || a.type.localeCompare(b.type) || a.resourceId.localeCompare(b.resourceId));
-
-  return { resources: result, skippedSystemResourceCount: skippedSystem, warnings };
+  return { resources, gone };
 }
 
 function toResource(x: {
@@ -341,7 +356,10 @@ function toResource(x: {
 // Sources
 // ---------------------------------------------------------------------------
 
-async function fromStack(stackName: string, cfn: CloudFormationClient) {
+async function fromStack(
+  stackName: string,
+  cfn: CloudFormationClient,
+): Promise<{ candidates: Candidate[]; skippedSystem: number; skippedConfig: number }> {
   let stack;
   try {
     stack = (await cfn.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
@@ -361,20 +379,28 @@ async function fromStack(stackName: string, cfn: CloudFormationClient) {
 
   // A whole Antraal stack is skipped (safety rule 4).
   if (isSystemResource(stack.Tags)) {
-    return { candidates: [] as Candidate[], skippedSystem: live.length, skippedConfig: 0 };
+    return { candidates: [], skippedSystem: live.length, skippedConfig: 0 };
   }
 
   let skippedConfig = 0;
+  let skippedSystem = 0;
   const candidates: Candidate[] = [];
   for (const s of live) {
     const awsType = s.ResourceType ?? 'unknown';
+    if (awsType === 'AWS::CloudFormation::Stack') {
+      const nested = await fromStack(s.PhysicalResourceId!, cfn);
+      candidates.push(...nested.candidates);
+      skippedSystem += nested.skippedSystem;
+      skippedConfig += nested.skippedConfig;
+      continue;
+    }
     if (isConfigType(awsType)) {
       skippedConfig++;
       continue;
     }
     candidates.push({ awsType, id: s.PhysicalResourceId!, arn: null, via: 'stack', tags: null });
   }
-  return { candidates, skippedSystem: 0, skippedConfig };
+  return { candidates, skippedSystem, skippedConfig };
 }
 
 async function fromTag(tagKey: string, tagValue: string, tagging: ResourceGroupsTaggingAPIClient): Promise<Candidate[]> {

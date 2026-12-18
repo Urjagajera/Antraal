@@ -39,11 +39,15 @@ const deps = (): WakeDeps => ({
 });
 
 const visit = (id = 'notes') => handleWakeRequest({ rawPath: `/w/${id}`, pathParameters: { projectId: id } }, deps());
+const retry = (id = 'notes') =>
+  handleWakeRequest({ rawPath: `/w/${id}`, pathParameters: { projectId: id }, queryStringParameters: { retry: '1' } }, deps());
 const status = (id = 'notes') => handleWakeRequest({ rawPath: `/w/${id}/status`, pathParameters: { projectId: id } }, deps());
 
+const HELD_LOCK = { acquiredAt: NOW.toISOString(), expiresAt: NOW.getTime() / 1000 + 600 };
+
 /** A tiny fake table that enforces the wake lock's condition like DynamoDB would. */
-function fakeTable(p: Project) {
-  let lock: Record<string, unknown> | null = null;
+function fakeTable(p: Project, initialLock: Record<string, unknown> | null = null) {
+  let lock = initialLock;
   const audits: Array<Record<string, unknown>> = [];
   ddb.on(GetCommand).callsFake((input: { Key: { SK: string } }) => {
     if (input.Key.SK === 'META') return { Item: { PK: 'PROJECT#notes', SK: 'META', entity: 'project', ...p } };
@@ -62,8 +66,12 @@ function fakeTable(p: Project) {
     audits.push(input.Item);
     return {};
   });
-  ddb.on(UpdateCommand).callsFake((input: { UpdateExpression: string }) => {
-    if (input.UpdateExpression.includes('#s = :waking')) p.status = 'waking';
+  ddb.on(UpdateCommand).callsFake((input: { UpdateExpression: string; ExpressionAttributeValues: Record<string, string | null> }) => {
+    const v = input.ExpressionAttributeValues;
+    if (input.UpdateExpression.includes('#s = :to')) {
+      if (p.status !== v[':from']) throw Object.assign(new Error('The conditional request failed'), { name: 'ConditionalCheckFailedException' });
+      Object.assign(p, { status: v[':to'], errorMessage: v[':msg'], wakePlanId: v[':plan'] });
+    }
     return {};
   });
   ddb.on(DeleteCommand).callsFake(() => {
@@ -122,8 +130,57 @@ describe('wake link (public)', () => {
     expect(t.audits).toEqual([expect.objectContaining({ result: 'failure', details: 'AccessDenied' })]);
   });
 
+  it('keeps the lock when bookkeeping fails after the wake has started', async () => {
+    const t = fakeTable(project());
+    ddb.on(UpdateCommand, { UpdateExpression: 'SET executionArn = :arn' }).rejects(new Error('Throttled'));
+    expect((await visit()).statusCode).toBe(200);
+    expect(t.getLock()).not.toBeNull();
+    await visit();
+    expect(sfn.commandCalls(StartExecutionCommand)).toHaveLength(1);
+  });
+
+  it('puts the status back if the workflow cannot start', async () => {
+    sfn.on(StartExecutionCommand).rejects(new Error('AccessDenied'));
+    const p = project();
+    fakeTable(p);
+    await visit();
+    expect(p.status).toBe('sleeping');
+  });
+
+  it('"Try again" after a failed wake starts exactly one new wake and redirects to the plain link', async () => {
+    const p = project({ status: 'error', wakePlanId: 'plan1', errorMessage: 'No answer.' });
+    fakeTable(p);
+    expect((await visit()).body).toContain('href="?retry=1"');
+    const [a, b] = await Promise.all([retry(), retry()]);
+    expect(a!.statusCode).toBe(303);
+    expect(a!.headers?.['location']).toBe('./notes');
+    expect(b!.statusCode).toBe(303);
+    expect(sfn.commandCalls(StartExecutionCommand)).toHaveLength(1);
+    expect(p).toMatchObject({ status: 'waking', errorMessage: null });
+  });
+
+  it('never wakes on top of a failed sleep (the old instance may still run)', async () => {
+    const p = project({ status: 'error', wakePlanId: 'plan0', errorMessage: 'Sleep failed.' });
+    fakeTable(p);
+    expect((await visit()).body).not.toContain('retry=1');
+    await retry();
+    expect(sfn.commandCalls(StartExecutionCommand)).toHaveLength(0);
+    expect(p.status).toBe('error');
+  });
+
+  it('treats waking without a valid lock as a failed wake that can be retried', async () => {
+    const p = project({ status: 'waking', wakePlanId: 'plan1' });
+    fakeTable(p, { acquiredAt: '2026-12-19T09:00:00.000Z', expiresAt: NOW.getTime() / 1000 - 10 });
+    const res = await visit();
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toContain('href="?retry=1"');
+    expect(JSON.parse((await status()).body!)).toMatchObject({ status: 'error', estimatedSecondsLeft: null });
+    await retry();
+    expect(sfn.commandCalls(StartExecutionCommand)).toHaveLength(1);
+  });
+
   it('while waking, shows progress without starting another wake', async () => {
-    fakeTable(project({ status: 'waking' }));
+    fakeTable(project({ status: 'waking' }), HELD_LOCK);
     const res = await visit();
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('Waking up');
@@ -154,7 +211,7 @@ describe('wake link (public)', () => {
 describe('wake status (polled by the page)', () => {
   it('reports waking with time left, then the app URL once awake', async () => {
     const p = project({ status: 'waking' });
-    fakeTable(p);
+    fakeTable(p, HELD_LOCK);
     let body = JSON.parse((await status()).body!);
     expect(body).toMatchObject({ projectName: 'Notes app', status: 'waking', appUrl: null });
     expect(typeof body.estimatedSecondsLeft).toBe('number');

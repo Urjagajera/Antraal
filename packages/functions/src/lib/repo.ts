@@ -33,6 +33,8 @@ export interface Repo {
   getProjectBundle(projectId: string): Promise<{ project: Project; resources: Resource[]; plans: Plan[] } | null>;
   /** Fails with 'exists' if the project ID is taken. */
   createProject(project: Project, resources: Resource[]): Promise<'ok' | 'exists'>;
+  /** Saves the current resource list: `next` is written, then anything only in `previous` is removed. */
+  replaceResources(projectId: string, previous: Resource[], next: Resource[]): Promise<void>;
   putPlan(plan: Plan): Promise<void>;
   getPlan(projectId: string, planId: string): Promise<Plan | null>;
   /**
@@ -51,6 +53,7 @@ export interface Repo {
 }
 
 type Item = Record<string, unknown>;
+type WriteRequest = { PutRequest: { Item: Item } } | { DeleteRequest: { Key: Item } };
 
 function strip<T>(item: Item): T {
   const { PK: _pk, SK: _sk, entity: _e, ...rest } = item;
@@ -142,6 +145,9 @@ export class DynamoRepo implements Repo {
   }
 
   async createProject(project: Project, resources: Resource[]): Promise<'ok' | 'exists'> {
+    if (await this.getProject(project.projectId)) return 'exists';
+    // Resources first, the project item last: a half-saved project never shows up in the list.
+    await this.putResources(project.projectId, resources);
     try {
       await this.db.send(
         new PutCommand({
@@ -154,19 +160,34 @@ export class DynamoRepo implements Repo {
       if (isConditionalCheckFailed(e)) return 'exists';
       throw e;
     }
-    const puts = resources.map((r) => ({
-      PutRequest: { Item: { PK: projectPk(project.projectId), SK: resourceSk(r.type, r.resourceId), entity: 'resource', ...r } },
-    }));
-    for (let i = 0; i < puts.length; i += 25) {
-      let batch: typeof puts | undefined = puts.slice(i, i + 25);
+    return 'ok';
+  }
+
+  async replaceResources(projectId: string, previous: Resource[], next: Resource[]): Promise<void> {
+    await this.putResources(projectId, next);
+    const keep = new Set(next.map((r) => resourceSk(r.type, r.resourceId)));
+    const gone = previous.map((r) => resourceSk(r.type, r.resourceId)).filter((sk) => !keep.has(sk));
+    await this.batchWrite(gone.map((SK) => ({ DeleteRequest: { Key: { PK: projectPk(projectId), SK } } })));
+  }
+
+  private putResources(projectId: string, resources: Resource[]): Promise<void> {
+    return this.batchWrite(
+      resources.map((r) => ({
+        PutRequest: { Item: { PK: projectPk(projectId), SK: resourceSk(r.type, r.resourceId), entity: 'resource', ...r } },
+      })),
+    );
+  }
+
+  private async batchWrite(requests: WriteRequest[]): Promise<void> {
+    for (let i = 0; i < requests.length; i += 25) {
+      let batch: WriteRequest[] | undefined = requests.slice(i, i + 25);
       for (let attempt = 0; batch && batch.length > 0; attempt++) {
         if (attempt > 5) throw new Error('Could not save all resources (DynamoDB kept throttling).');
         if (attempt > 0) await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
         const res = await this.db.send(new BatchWriteCommand({ RequestItems: { [this.table]: batch } }));
-        batch = res.UnprocessedItems?.[this.table] as typeof puts | undefined;
+        batch = res.UnprocessedItems?.[this.table] as WriteRequest[] | undefined;
       }
     }
-    return 'ok';
   }
 
   async putPlan(plan: Plan): Promise<void> {
@@ -223,7 +244,8 @@ export class DynamoRepo implements Repo {
         TableName: this.table,
         Key: { PK: projectPk(projectId), SK: planSk(planId) },
         UpdateExpression: 'SET #state = :executing, executionArn = :arn',
-        ConditionExpression: '#state = :approved',
+        // The workflow may already have set 'executing' itself; the ARN must still be saved.
+        ConditionExpression: '#state IN (:approved, :executing)',
         ExpressionAttributeNames: { '#state': 'state' },
         ExpressionAttributeValues: { ':executing': 'executing', ':approved': 'approved', ':arn': executionArn },
       }),

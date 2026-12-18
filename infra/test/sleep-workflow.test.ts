@@ -19,38 +19,20 @@ import {
   ReleaseAddressCommand,
   TerminateInstancesCommand,
 } from '@aws-sdk/client-ec2';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
 import { mockClient } from 'aws-sdk-client-mock';
-import { StateMachine } from 'aws-local-stepfunctions';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Plan, PlanAction } from '@antraal/core';
 import { MAX_STEP_RETRIES } from '../../packages/workflows/src/sleep/errors';
 import { handleSleepStep, type SleepEvent } from '../../packages/workflows/src/sleep/handler';
 import type { SleepDeps } from '../../packages/workflows/src/sleep/steps';
 import { MemoryManifestFiles, MemorySleepStore } from '../../packages/workflows/src/sleep/store';
-import { addAntraalStacks } from '../lib/app';
-import { SLEEP_STATE_MACHINE_NAME, SLEEP_STEP_RETRIES } from '../lib/config';
+import { SLEEP_STATE_MACHINE_NAME, WORKFLOW_STEP_RETRIES as SLEEP_STEP_RETRIES } from '../lib/config';
+import { allStates, loadDefinition, localMachine, localOverrides } from './asl';
 
 // --- The definition, as CloudFormation will create it -------------------------------------------
-const template = Template.fromStack(addAntraalStacks(new App(), { dashboardDir: '/nonexistent-dashboard-build' }).core);
-const [machineResource] = Object.values(template.findResources('AWS::StepFunctions::StateMachine'));
-const FAKE_ARN = 'arn:aws:lambda:ap-south-1:123456789012:function:SleepSteps';
-const parts = machineResource!.Properties.DefinitionString['Fn::Join'][1] as unknown[];
-const definition = JSON.parse(parts.map((p) => (typeof p === 'string' ? p : FAKE_ARN)).join(''));
-
-type AslState = { Type: string; Retry?: Array<{ MaxAttempts: number }>; Catch?: unknown[]; Branches?: AslMachine[]; ItemProcessor?: AslMachine };
-type AslMachine = { States: Record<string, AslState> };
-function allStates(m: AslMachine): Array<[string, AslState]> {
-  return Object.entries(m.States).flatMap(([name, s]) => [
-    [name, s] as [string, AslState],
-    ...(s.Branches ?? []).flatMap(allStates),
-    ...(s.ItemProcessor ? allStates(s.ItemProcessor) : []),
-  ]);
-}
+const { resource: machineResource, definition } = loadDefinition(SLEEP_STATE_MACHINE_NAME);
 const states = allStates(definition);
 const taskNames = states.filter(([, s]) => s.Type === 'Task').map(([n]) => n);
-const waitNames = states.filter(([, s]) => s.Type === 'Wait').map(([n]) => n);
 
 // --- A small AWS account: one instance with two volumes, one leftover volume, one Elastic IP ---
 const P = 'proj1';
@@ -197,18 +179,13 @@ function runSleep(crash?: SleepEvent['step']) {
     const input = payload as SleepEvent;
     invocations.push(input.step);
     if (input.step === crash) throw new Error('Task timed out after 60.00 seconds');
-    // Lambda returns JSON: anything that does not survive serialization would not reach the next state.
-    return JSON.parse(JSON.stringify(await handleSleepStep(input, deps)));
+    return handleSleepStep(input, deps);
   };
-  const machine = new StateMachine(definition);
+  const machine = localMachine(definition);
   return machine.run(
     { projectId: P, planId: PLAN },
     {
-      overrides: {
-        taskResourceLocalHandlers: Object.fromEntries(taskNames.map((n) => [n, invoke])),
-        waitTimeOverrides: Object.fromEntries(waitNames.map((n) => [n, 0])),
-        retryIntervalOverrides: Object.fromEntries(taskNames.map((n) => [n, 0])),
-      },
+      overrides: localOverrides(definition, invoke),
       // Step Functions sets this per attempt; the runner does not, so every attempt reads 0 here.
       context: { State: { RetryCount: 0 } },
     },
@@ -232,7 +209,7 @@ describe('SleepProject definition', () => {
     const perResource = taskNames.filter((n) => /^(Instance|Volume|Elastic IP):/.test(n) && !n.endsWith('(crashed)'));
     expect(perResource).toHaveLength(7);
     for (const name of perResource) expect(states.find(([n]) => n === name)![1].Catch, name).toHaveLength(1);
-    expect(definition.States['Sleep project'].Catch).toHaveLength(1);
+    expect(definition.States['Sleep project']!.Catch).toHaveLength(1);
   });
 });
 

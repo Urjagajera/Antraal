@@ -14,6 +14,7 @@ const logicalId = (type: string, prefix: string) => ofType(type).find(([id]) => 
 
 const actionsOf = (s: any): string[] => (Array.isArray(s.Action) ? s.Action : [s.Action]);
 const stepsRoleId = logicalId('AWS::IAM::Role', 'SleepWorkflowStepsServiceRole');
+const wakeStepsRoleId = logicalId('AWS::IAM::Role', 'WakeWorkflowStepsServiceRole');
 
 function statementsOfRole(roleId: string): any[] {
   return ofType('AWS::IAM::Policy')
@@ -64,16 +65,16 @@ describe('AntraalCore: API', () => {
   });
 
   it('outputs what the dashboard build and Urja need', () => {
-    for (const name of ['ApiUrl', 'WakeLinkBase', 'UserPoolId', 'UserPoolClientId', 'TableName', 'ManifestBucketName']) {
+    for (const name of ['ApiUrl', 'WakeLinkBase', 'UserPoolId', 'UserPoolClientId', 'TableName', 'ManifestBucketName', 'SleepStateMachineArn', 'WakeStateMachineArn']) {
       template.hasOutput(name, {});
     }
   });
 });
 
 describe('AntraalCore: Lambdas', () => {
-  it('runs the four API handlers and the sleep steps on Node 22 (arm64) with the table name where needed', () => {
+  it('runs the four API handlers and both workflow step Lambdas on Node 22 (arm64) with the table name where needed', () => {
     const fns = ofType('AWS::Lambda::Function').map(([id, r]) => [id, r.Properties!] as const);
-    expect(fns).toHaveLength(5);
+    expect(fns).toHaveLength(6);
     for (const [id, p] of fns) {
       expect(p.Runtime, id).toBe('nodejs22.x');
       expect(p.Architectures, id).toEqual(['arm64']);
@@ -112,15 +113,15 @@ describe('AntraalCore: Lambdas', () => {
       'ec2:DescribeVolumes',
       'states:StartExecution',
     ]);
-    expect(policyActions('WakeLink')).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
+    expect(policyActions('WakeLink')).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'states:StartExecution']);
   });
 
-  it('grants no wildcard actions, and nothing destructive outside the sleep steps', () => {
+  it('grants no wildcard actions, and nothing that changes EC2 outside the two workflow step Lambdas', () => {
     for (const [id, p] of ofType('AWS::IAM::Policy')) {
-      const isSteps = p.Properties!.Roles.some((r: any) => r.Ref === stepsRoleId);
+      const isSteps = p.Properties!.Roles.some((r: any) => r.Ref === stepsRoleId || r.Ref === wakeStepsRoleId);
       for (const action of p.Properties!.PolicyDocument.Statement.flatMap(actionsOf)) {
         expect(action, id).not.toContain('*');
-        if (!isSteps) expect(action, id).not.toMatch(/Terminate|Delete(?!Item)|Release|Disassociate|Deregister|RunInstances|Create(Image|Snapshot|Tags)|Modify/);
+        if (!isSteps) expect(action, id).not.toMatch(/Terminate|Delete(?!Item)|Release|Disassociate|Deregister|RunInstances|Create(Image|Snapshot|Tags)|Modify|PassRole/);
       }
     }
   });
@@ -144,6 +145,25 @@ describe('AntraalCore: Lambdas', () => {
     // Manifests only, not the whole bucket.
     const s3 = statements.find((s) => actionsOf(s).includes('s3:PutObject'))!;
     expect(JSON.stringify(s3.Resource)).toContain('/manifests/*');
+    // Sleeping never launches anything.
+    expect(statements.flatMap(actionsOf)).not.toContain('ec2:RunInstances');
+  });
+
+  it('lets the wake steps launch, and stop only copies Antraal itself launched', () => {
+    const statements = statementsOfRole(wakeStepsRoleId);
+    const find = (action: string, effect = 'Allow') => statements.find((s) => s.Effect === effect && actionsOf(s).includes(action))!;
+    expect(find('ec2:RunInstances').Condition).toEqual({ StringEquals: { 'aws:RequestedRegion': 'ap-south-1' } });
+    expect(find('ec2:TerminateInstances').Condition).toEqual({
+      StringEquals: { 'aws:RequestedRegion': 'ap-south-1', 'aws:ResourceTag/antraal:managed': 'true' },
+    });
+    expect(find('iam:PassRole').Condition).toEqual({ StringEquals: { 'iam:PassedToService': 'ec2.amazonaws.com' } });
+    expect(find('ec2:CreateTags').Condition).toEqual({ StringEquals: { 'ec2:CreateAction': 'RunInstances' } });
+    const deny = find('ec2:TerminateInstances', 'Deny');
+    expect(actionsOf(deny)).toEqual(['ec2:TerminateInstances', 'iam:PassRole']);
+    expect(deny.Condition).toEqual({ StringEquals: { [`aws:ResourceTag/${SYSTEM_TAG_KEY}`]: SYSTEM_TAG_VALUE } });
+    // Waking never deletes volumes, IPs or restore points.
+    expect(statements.flatMap(actionsOf).filter((a) => /Delete(?!Item)|Release|Deregister|CreateImage|Modify/.test(a))).toEqual([]);
+    expect(JSON.stringify(find('s3:GetObject').Resource)).toContain('/manifests/*');
   });
 
   it('keeps logs for two weeks instead of forever', () => {

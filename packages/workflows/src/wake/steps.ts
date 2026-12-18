@@ -156,9 +156,18 @@ const failedInstance = (resourceId: string, instanceId: string | null) => (error
   error,
 });
 
+/** We may still start things: the lock is ours and has not expired. */
 async function holdsLock(deps: WakeDeps, ref: WakeRef): Promise<boolean> {
   const lock = await deps.store.getWakeLock(ref.projectId);
   return !!lock && lock.acquiredAt === ref.lockAcquiredAt && lock.expiresAt > nowEpochSeconds(deps.now());
+}
+
+/**
+ * No newer wake has started: the lock item is still ours, even if it has expired (a new wake
+ * replaces it with its own acquiredAt). Enough to clean up after ourselves.
+ */
+async function lockIsOurs(deps: WakeDeps, ref: WakeRef): Promise<boolean> {
+  return (await deps.store.getWakeLock(ref.projectId))?.acquiredAt === ref.lockAcquiredAt;
 }
 
 function pastDeadline(deps: WakeDeps, deadline: string | null): boolean {
@@ -376,7 +385,7 @@ export async function finish(input: FinishInput, deps: WakeDeps): Promise<Finish
   const awake = input.health.ok && input.health.ready && !!input.health.appUrl;
   const errorMessage = awake ? null : (input.health.error ?? 'Waking up did not finish.');
 
-  if (!awake && input.instances.length > 0 && (await holdsLock(deps, input))) {
+  if (!awake && input.instances.length > 0 && (await lockIsOurs(deps, input))) {
     try {
       await terminateRelaunched(deps, input, input.instances.map((i) => i.resourceId));
     } catch (e) {

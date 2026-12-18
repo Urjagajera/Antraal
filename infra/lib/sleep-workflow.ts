@@ -4,15 +4,15 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import type { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
-import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import type * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import type { SleepStep } from '@antraal/core';
-import { SLEEP_POLL_SECONDS, SLEEP_STATE_MACHINE_NAME, SLEEP_STEP_RETRIES, SYSTEM_TAG_KEY, SYSTEM_TAG_VALUE } from './config';
+import { SLEEP_POLL_SECONDS, SLEEP_STATE_MACHINE_NAME, SYSTEM_TAG_KEY, SYSTEM_TAG_VALUE } from './config';
 import { antraalFunction } from './node-function';
+import { RETRY_COUNT, STEP_TIMEOUT, at, lambdaStep } from './workflow-tasks';
 
 const STEPS_ENTRY = fileURLToPath(new URL('../../packages/workflows/src/sleep/handler.ts', import.meta.url));
-const STEP_TIMEOUT = Duration.seconds(60);
 
 /** EC2 calls that change or delete a student's resource. Only the step Lambda may make them. */
 export const SLEEP_DESTRUCTIVE_ACTIONS = [
@@ -31,7 +31,6 @@ export interface SleepWorkflowProps {
 type Item = 'instance' | 'volume';
 type ItemKind = 'ec2-instance' | 'ebs-volume' | 'elastic-ip';
 
-const at = sfn.JsonPath.stringAt;
 const ITEM = { projectId: at('$.projectId'), planId: at('$.planId'), resourceId: at('$.resourceId') };
 
 /**
@@ -168,7 +167,7 @@ export class SleepWorkflow extends Construct {
    * Catch writes that to the audit log under `sleepStep` and the resource ends as not done.
    */
   private itemTask(name: string, payload: Record<string, unknown>, done: sfn.State, sleepStep: SleepStep): tasks.LambdaInvoke {
-    const step = this.task(name, { ...payload, retryCount: sfn.JsonPath.numberAt('$$.State.RetryCount') }, '$.result');
+    const step = this.task(name, { ...payload, retryCount: RETRY_COUNT }, '$.result');
     const recordFailure = this.task(
       `${name} (crashed)`,
       { step: 'record-failure', ...ITEM, sleepStep, error: sfn.JsonPath.objectAt('$.error') },
@@ -186,23 +185,7 @@ export class SleepWorkflow extends Construct {
   }
 
   private task(name: string, payload: Record<string, unknown>, resultPath: string): tasks.LambdaInvoke {
-    const task = new tasks.LambdaInvoke(this, name, {
-      lambdaFunction: this.steps,
-      payload: sfn.TaskInput.fromObject(payload),
-      // The state is just what the Lambda returned, no invocation metadata around it.
-      payloadResponseOnly: true,
-      retryOnServiceExceptions: false,
-      resultPath,
-      taskTimeout: sfn.Timeout.duration(STEP_TIMEOUT.plus(Duration.seconds(30))),
-    });
-    task.addRetry({
-      errors: [sfn.Errors.ALL],
-      maxAttempts: SLEEP_STEP_RETRIES,
-      interval: Duration.seconds(5),
-      backoffRate: 2,
-      jitterStrategy: sfn.JitterType.FULL,
-    });
-    return task;
+    return lambdaStep(this, name, this.steps, payload, resultPath);
   }
 
   private grantSteps(props: SleepWorkflowProps): void {

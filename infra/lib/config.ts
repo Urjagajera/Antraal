@@ -21,8 +21,14 @@ export const SLEEP_STATE_MACHINE_NAME = 'antraal-sleep-project';
 export const SLEEP_POLL_SECONDS = 30;
 
 /**
- * Step Functions retries per step. Must equal MAX_STEP_RETRIES in
- * packages/workflows/src/sleep/errors.ts (infra/test/sleep-workflow.test.ts checks), so the
- * last attempt records a failure instead of throwing.
+ * Step Functions retries per workflow step. Must equal MAX_STEP_RETRIES in
+ * packages/workflows/src/sleep/errors.ts (the workflow tests check), so the last attempt
+ * records a failure instead of throwing.
  */
-export const SLEEP_STEP_RETRIES = 2;
+export const WORKFLOW_STEP_RETRIES = 2;
+
+/** Name of the WakeProject state machine; the wake link names executions `wake-<projectId>-<epoch>`. */
+export const WAKE_STATE_MACHINE_NAME = 'antraal-wake-project';
+
+/** How often WakeProject asks whether the new instance is running and the app answers. */
+export const WAKE_POLL_SECONDS = 10;

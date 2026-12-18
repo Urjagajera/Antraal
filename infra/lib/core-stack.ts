@@ -15,6 +15,7 @@ import { API_ROUTES } from '@antraal/core';
 import { API_THROTTLE, DEFAULT_TABLE_NAME } from './config';
 import { antraalFunction } from './node-function';
 import { SleepWorkflow } from './sleep-workflow';
+import { WakeWorkflow } from './wake-workflow';
 
 const FUNCTIONS_SRC = fileURLToPath(new URL('../../packages/functions/src/', import.meta.url));
 
@@ -31,10 +32,7 @@ type FunctionName = 'discovery' | 'projects' | 'planner' | 'wakeLink';
 /**
  * Antraal's backend (CLAUDE.md §6): the single DynamoDB table, the manifests bucket, Cognito
  * for the dashboard, the HTTP API in front of Urja's Lambdas in packages/functions, and the
- * SleepProject workflow (lib/sleep-workflow.ts).
- *
- * WakeProject is not here yet. Until it is, the wake page shows a friendly error before
- * changing anything.
+ * SleepProject and WakeProject workflows (lib/sleep-workflow.ts, lib/wake-workflow.ts).
  */
 export class AntraalCoreStack extends Stack {
   readonly table: dynamodb.Table;
@@ -45,6 +43,7 @@ export class AntraalCoreStack extends Stack {
   readonly stage: HttpStage;
   readonly functions: Record<FunctionName, NodejsFunction>;
   readonly sleep: SleepWorkflow;
+  readonly wake: WakeWorkflow;
 
   constructor(scope: Construct, id: string, props: AntraalCoreProps = {}) {
     super(scope, id, props);
@@ -169,6 +168,10 @@ export class AntraalCoreStack extends Stack {
     this.functions.projects.addToRolePolicy(
       new iam.PolicyStatement({ actions: ['states:DescribeExecution'], resources: [this.sleep.executionArnPattern()] }),
     );
+    // The wake link takes the lock, sets 'waking' and starts WakeProject.
+    this.wake = new WakeWorkflow(this, 'WakeWorkflow', { table: this.table, manifestBucket: this.manifestBucket });
+    this.functions.wakeLink.addEnvironment('WAKE_STATE_MACHINE_ARN', this.wake.stateMachine.stateMachineArn);
+    this.wake.stateMachine.grantStartExecution(this.functions.wakeLink);
 
     // --- HTTP API -----------------------------------------------------------------------------
     this.api = new HttpApi(this, 'Api', {
@@ -232,6 +235,7 @@ export class AntraalCoreStack extends Stack {
     new CfnOutput(this, 'ManifestBucketName', { value: this.manifestBucket.bucketName });
     new CfnOutput(this, 'Region', { value: this.region });
     new CfnOutput(this, 'SleepStateMachineArn', { value: this.sleep.stateMachine.stateMachineArn });
+    new CfnOutput(this, 'WakeStateMachineArn', { value: this.wake.stateMachine.stateMachineArn });
   }
 
   private handler(

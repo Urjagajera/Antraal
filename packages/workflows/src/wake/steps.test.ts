@@ -258,6 +258,14 @@ describe('finish', () => {
     expect(audits('TerminateInstances')[0]).toMatchObject({ resourceId: OLD, result: 'success' });
   });
 
+  it('still cleans up when the lock expired but no newer wake took it', async () => {
+    ec2.on(DescribeInstancesCommand).resolves({ Reservations: [{ Instances: [relaunched()] }] });
+    clock = T0.getTime() + 21 * 60_000;
+    await finish({ ...ref(), instances: [ran()], health: unhealthy }, deps);
+    expect(ec2.commandCalls(TerminateInstancesCommand)).toHaveLength(1);
+    expect(store.projects.get(P)!.status).toBe('error');
+  });
+
   it('never terminates an antraal:system instance, and still records the result', async () => {
     ec2.on(DescribeInstancesCommand).resolves({ Reservations: [{ Instances: [relaunched({ Tags: [...relaunched().Tags!, { Key: 'antraal:system', Value: 'true' }] })] }] });
     await finish({ ...ref(), instances: [ran()], health: unhealthy }, deps);

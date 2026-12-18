@@ -19,6 +19,29 @@ Copy the number exactly as shown (e.g. `0.0112`), without the `$`.
 | `loadBalancer.nlbHourly` | same page | Network Load Balancer, Mumbai: price per NLB-hour (not NLCU). |
 | `checkedAt` | — | The date you checked, e.g. `"2026-12-18"`. |
 
+## Values found in AWS's public price list (Dec 18), waiting for a person to confirm
+
+Read from AWS's own public price files for ap-south-1 (`https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<AmazonEC2 | AmazonVPC | AWSELB>/current/ap-south-1/index.csv`),
+EC2 file published 2026-12-17. They are **not in the price table yet**: compare them with the pages above, then copy them in.
+
+| JSON field | USD |
+|---|---|
+| `t2.micro` | 0.0124 per hour |
+| `t3.micro` | 0.0112 per hour |
+| `t3.small` | 0.0224 per hour |
+| `t4g.micro` | 0.0056 per hour |
+| `t4g.small` | 0.0112 per hour |
+| `ebs.gbMonth.gp3` | 0.0912 per GB-month |
+| `ebs.gbMonth.gp2` | 0.114 per GB-month |
+| `ebs.snapshotGbMonth` | 0.05 per GB-month |
+| `publicIpv4.hourly` | 0.005 per hour |
+| `natGateway.hourly` | 0.056 per hour |
+| `loadBalancer.albHourly` | 0.0239 per hour |
+| `loadBalancer.nlbHourly` | 0.0239 per hour |
+| `checkedAt` | the date you confirm them |
+
+With these, the demo project (t3.micro, public IP, 8 GiB + 1 GiB gp3) is estimated at about **$12.65 a month awake** and **$0.45 asleep** (9 GiB of snapshots, upper bound).
+
 RDS (`rds.*`) is a stretch goal: fill it only if RDS support is attempted.
 
 ## Check your work

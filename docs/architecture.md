@@ -4,7 +4,8 @@ Everything runs in **one AWS account, region ap-south-1 (Mumbai)**, the same acc
 Every Antraal resource is tagged `antraal:system=true` and is never discovered or touched by Antraal itself.
 
 > Status (Dec 18): code for the parts marked ✅ is written and unit-tested with a mocked AWS SDK.
-> Parts marked 🔧 are being built by Krisha. Nothing is deployed yet. **[verify on AWS]** before the video.
+> The two workflows also run offline in tests, from the real state machine definitions against a fake EC2.
+> Nothing is deployed yet. **[verify on AWS]** before the video.
 
 ## The whole system
 
@@ -23,9 +24,10 @@ flowchart LR
   disc -->|read only| aws[(CloudFormation · Tagging API<br/>CloudTrail · EC2 Describe*)]
   proj --> ddb[(DynamoDB<br/>single table 'antraal')]
   plan --> ddb
+  plan -->|read only: live state| ec2
   wake --> ddb
-  plan -->|StartExecution| sleep[Step Functions<br/>SleepProject 🔧]
-  wake -->|StartExecution<br/>after taking the wake lock| wakesf[Step Functions<br/>WakeProject 🔧]
+  plan -->|StartExecution| sleep[Step Functions<br/>SleepProject ✅]
+  wake -->|StartExecution<br/>after taking the wake lock| wakesf[Step Functions<br/>WakeProject ✅]
 
   sleep --> ec2[(EC2 · EBS · Elastic IP)]
   wakesf --> ec2
@@ -46,6 +48,7 @@ sequenceDiagram
   participant E as EC2
 
   U->>P: POST /plans (dry run)
+  P->>E: Describe* (what exists right now, also after a wake)
   P->>D: save draft plan (nothing changed in AWS)
   U->>P: POST /plans/{id}/approve
   P->>D: one transaction: plan draft→approved, project awake→going to sleep
@@ -58,7 +61,7 @@ sequenceDiagram
     S->>E: Terminate / DeleteVolume / ReleaseAddress
     S->>D: audit entry per step (shown live on the progress page)
   end
-  S->>D: project → asleep
+  S->>D: project → asleep (or awake if nothing was deleted, or error if an instance may still run)
 ```
 
 ## Wake: what a visitor sees
@@ -82,10 +85,11 @@ sequenceDiagram
       V->>W: GET /w/{projectId}/status
     end
     K->>E: RunInstances from the AMI with the saved config
-    K->>E: wait running + status checks
+    K->>E: wait until running with a public address
     K->>E: HTTP health check on the NEW public DNS
     K->>D: project → awake, new app URL, release lock
     W-->>V: page redirects to the app
+    Note over V,K: If it fails, the page shows why and "Try again" starts one new wake
   end
 ```
 

@@ -21,9 +21,9 @@ Cleanup tools only delete. Wake/sleep setups exist only as custom infrastructure
 ### What Antraal does
 
 1. **Find.** Point Antraal at a CloudFormation/CDK/SAM stack, a tag, or a time window (it reads CloudTrail to find untagged resources created on those dates). It lists everything with an *estimated* monthly cost, grouped into: can sleep, already near ₹0 when idle, warn only, unsupported.
-2. **Plan.** It builds a sleep plan: for each resource, the action, the restore point it keeps, and the estimated cost before and after. This is a dry run. Nothing changes.
+2. **Plan.** It builds a sleep plan: for each resource, the action, the restore point it keeps, and the estimated cost before and after. This is a dry run. Nothing changes. Each plan is built from what exists in AWS at that moment, so a project can sleep and wake again and again. **[verify on AWS: a second cycle]**
 3. **Sleep.** After you approve, a Step Functions workflow saves each instance's configuration, creates an AMI (or a snapshot for loose volumes), waits until it is confirmed available, and only then terminates or deletes. **[verify on AWS]**
-4. **Wake link.** Each project gets a stable link. If the project is asleep, visitors see a "waking up" page while Antraal relaunches the instance from its AMI with the same settings, checks the app answers on its new address, and redirects. **[verify on AWS]**, including the measured wake time.
+4. **Wake link.** Each project gets a stable link. If the project is asleep, visitors see a "waking up" page while Antraal relaunches the instance from its AMI with the same settings, checks the app answers on its new address, and redirects. If the wake fails, the page says why and offers "Try again". **[verify on AWS]**, including the measured wake time.
 
 ### Safety first, in code
 
@@ -31,7 +31,8 @@ Antraal deletes things, so the safety rules are enforced in code and unit-tested
 
 - Dry run by default; nothing runs until a plan is explicitly approved, and approval is a single atomic DynamoDB transaction (a double click cannot start two sleeps).
 - No resource is deleted before its restore point is confirmed `available`.
-- Every destructive call checks that the resource is in the approved plan.
+- Every destructive call checks that the resource is in the approved plan. The plan also lists every disk that goes away with an instance.
+- Elastic IPs still used by something that keeps running, and instances owned by an Auto Scaling group, are left alone.
 - Antraal never touches its own resources (tagged `antraal:system=true`): excluded at discovery and checked again before every action.
 - One wake at a time: a conditional-write lock in DynamoDB, with expiry checked in the condition itself rather than relying on TTL.
 - Every action goes to an audit log that the dashboard shows.

@@ -18,7 +18,8 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Dec 18: dashboard **Cognito sign-in** (`packages/web/src/auth/`): sign-in, first-login new password, access token on every API call, sign-out, back to sign-in on 401. Demo mode needs no sign-in.
 - Dec 18: drafts of `docs/architecture.md` (Mermaid diagrams + where each safety rule lives), `docs/writeup.md` and `docs/video-script.md`. Claims that need a real run are marked **[verify on AWS]**; please tick them off after your full-cycle runs.
 - Dec 18: **code review** of `packages/` before the first real AWS run; 16 bugs fixed with tests (see "Changed in shared code" and the URGENT item below).
-- 206 unit tests passing (with Krisha's), typecheck clean, `npm run build:web` builds `packages/web/dist`.
+- Dec 18: wide tables scroll on phones; architecture, writeup and video script updated for the finished workflows; official Mumbai prices listed in `docs/pricing-checklist.md`, waiting for a person to confirm.
+- 301 unit tests passing (with Krisha's), typecheck clean, `npm run build:web` builds `packages/web/dist`.
 
 ## How Krisha's workflows should use core
 **Sleep (per EC2 instance)**
@@ -75,7 +76,7 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - After `AntraalCore` deploy: API base URL, Cognito user pool ID + app client ID (in `docs/sync/krisha.md`).
 
 ## Need from a person (not Claude)
-- Fill the 13 prices in `packages/core/pricing/ap-south-1.json` using `docs/pricing-checklist.md`, then `npm run check:prices`.
+- Confirm the 13 values now listed in `docs/pricing-checklist.md` and fill them in `packages/core/pricing/ap-south-1.json`, then `npm run check:prices`.
 
 ## Next
 - Fix anything your first real runs turn up in my modules (open `ask:urja` issues).

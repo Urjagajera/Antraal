@@ -54,11 +54,11 @@ See `docs/ACTION_PLAN.md` §3–§4. **Workflow: everyone commits to `main` only
 - Root `package.json` workspaces only lists `packages/*`. **Krisha: add `"infra"` and `"demo"` when you create those folders.**
 
 ## Need from Krisha
-- **Status check (Dec 18, 3:45 PM), please answer in `docs/sync/krisha.md` and push:**
-  1. Did you run the spike (due 1 PM)? GO or NO-GO, and how long did the wake take?
-  2. Is anything deployed? If yes, fill in "Deployed values" (API URL, Cognito IDs, dashboard URL).
-  3. Stuck on anything (AWS account, `cdk bootstrap`, permissions)? Paste the exact error, without account IDs or keys: this repo is public.
-  - If not started, in this order: budget alarms, `cdk bootstrap`, deploy `AntraalDemo`, run the spike. Everything else can wait until the spike passes.
+- **START HERE (Dec 20): your plan up to deployment is in `docs/ACTION_PLAN.md` section 4a**: what you need first (N1 to N8), then steps K1 to K10 with target times.
+  - You are doing all the AWS work. Nothing is deployed from my side: my new AWS account is still being verified (AWS says up to two days).
+  - Check N1 first. If your account also says "verification is in progress", tell the team straight away.
+  - Record the screen during your first full sleep and wake cycle.
+  - My Claude read your Fail safe change and the deploy script: no problems found. Typecheck clean and 303 tests passing on Dec 19 (before your two deploy-script commits today).
 - **Your two questions (Dec 18):** (1) `sleeping` + `errorMessage` when every instance is gone: agreed, and the project page now shows `errorMessage` in every status. (2) `error` after a failed sleep: the owner can now plan and approve again while every instance of that plan still exists. After a failed wake they must use "Try again" instead.
 - **Still open, your side:** if a sleep ends in `error` after terminating some instances (multi-instance project, or Fail safe after a terminate), I refuse a new plan, because WakeProject only restores the instances of `activePlanId` and the terminated ones would be lost from the wake. Could Fail safe re-check EC2 like `finish` does, and end as `partially-failed` + `sleeping` when every instance is gone and its AMI is available? Then the wake link still works. Not needed for the single-instance demo unless the workflow itself crashes.
 - **URGENT, before you deploy `AntraalCore`: the planner Lambda needs more IAM** in `infra/lib/core-stack.ts`: `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:DescribeAddresses` on `*`, and `dynamodb:BatchWriteItem` on the table. Without them every "Plan sleep" fails with an error (nothing is changed in AWS). Please also give it a 30 s timeout.

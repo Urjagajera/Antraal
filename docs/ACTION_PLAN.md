@@ -101,6 +101,56 @@ AWS *services* themselves are not open source. That can't change, because the ru
 
 ---
 
+## 4a. Dec 20: Krisha's plan up to deployment (replaces the Day 4 AWS column until it is done)
+
+Krisha does **all** AWS work. Nothing is deployed from Urja's side: Urja's new AWS account is still being verified (AWS says up to two days).
+Times are targets, counted back from the 9 PM submission.
+
+### What is needed before starting
+
+| # | Need | How to check | If it is missing |
+|---|---|---|---|
+| N1 | An AWS account that is **already verified** | CloudShell opens in the console without "account verification is in progress" | Tell the team at once: use a teammate's or friend's verified account, with their OK (separate IAM user, never their password) |
+| N2 | An IAM user with `AdministratorAccess` and a CLI access key | IAM → Users → Security credentials | Create it. Delete the key after the hackathon |
+| N3 | AWS CLI v2, logged in, region `ap-south-1` | `aws sts get-caller-identity` works | `aws configure` |
+| N4 | Node 22 or newer, and git | `node --version` | Install Node 22 |
+| N5 | Latest code and dependencies | `git pull`, then `npm install` | |
+| N6 | An email inbox you can open now | It gets the budget alerts and the temporary dashboard password | |
+| N7 | About $1 on the account (estimate, 2 days, then cleanup) | Billing → Credits | |
+| N8 | A screen recorder, tested | Record 10 seconds and play it back | |
+
+Never put keys, passwords or the account ID in the repo, commits, chat or the video: the repo is public.
+
+### Steps up to deployment
+
+| # | Target | Step | Done when |
+|---|---|---|---|
+| K1 | 2:00 PM | Check N1 to N8 | All eight are OK, or the team knows which one is not |
+| K2 | 2:45 PM | From the repo root: `node infra/scripts/deploy-everything.mjs --email <your email>`. If the budget step is refused, run it again with `--skip-budgets` and make the budget in the console | It prints "Send this block to Claude", with `/projects` 401 (ok) and wake page 404 (ok) |
+| K3 | 2:50 PM | Fill in "Deployed values" in `docs/sync/krisha.md` and push | Urja can see the API and dashboard URLs |
+| K4 | 3:00 PM | Open `Demo AppUrl`, post 2 or 3 notes. Open `DashboardUrl`, sign in with the emailed temporary password, set a new one | Notes are visible, and the dashboard shows an empty projects list |
+
+**If a step fails:** copy the exact error, remove the account ID and any keys, and send it to Urja. Do not retry more than twice without sending it. The script only creates and updates, so it is safe to run again.
+
+### Right after deployment
+
+| # | Target | Step | Done when |
+|---|---|---|---|
+| K5 | 3:30 PM | Go/no-go: `npm run spike -w @antraal/demo`. It deletes the **demo** server after saving it, and asks you to type its ID first | GO or NO-GO and the wake minutes are pushed. **NO-GO: stop and tell the team** |
+| K6 | 4:00 PM | Reset the demo (`docs/spike.md` §4) and post notes again | Demo app answers again |
+| K7 | 5:00 PM | Full cycle on `AntraalDemo` only: discovery → plan → approve → sleep → wake link (`infra/README.md` 4b, 4c). **Record the screen the whole time** | Same notes after the wake, and the recording is saved |
+| K8 | 5:15 PM | Push what worked and what did not | Urja can remove the **[verify on AWS]** marks |
+| K9 | 5:45 PM | Second cycle, only if K7 was clean | |
+| K10 | After submission | Cleanup checklist (§6), delete the access key | |
+
+**Checkpoint at 5 PM:** if nothing runs on AWS by then, the team contacts the organisers. Demo mode uses sample data, so it must not be shown as running on AWS.
+
+### Urja at the same time
+
+Fix anything that breaks in `core`, `functions` or `web`; finish the writeup and video script; start editing as soon as the K7 recording exists.
+
+---
+
 ## 5. Commit plan
 `start(<module>): ...` when a module begins and `end(<module>): ...` when it's done.
 Modules: `infra`, `discovery`, `planner`, `sleep-workflow`, `wake-workflow`, `wake-link`, `web-dashboard`, `auto-sleep`, `demo-project`, `docs`. No AI attribution lines.

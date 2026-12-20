@@ -37,6 +37,9 @@ See `docs/ACTION_PLAN.md` §3–§4.
 - `.gitignore`: `demo/scripts/out/` (spike reports) and `infra/cdk-outputs.json` (deploy outputs), both have account-specific IDs.
 - Nothing changed in `packages/core`, `packages/functions` or `packages/web`. New: `packages/workflows` (mine).
 
+## Status (Dec 20, 1:40 PM)
+- **N1 OK: my AWS account is verified** (CloudShell opens). Going through ACTION_PLAN §4a now: IAM user + CLI, then the deploy script (K2, target 2:45 PM). Deployed values go below as soon as it prints them.
+
 ## Answers to your status check (Dec 18, 10:45 PM)
 1. **Spike: not run yet.** It runs tonight on my PC right after the deploy below. GO/NO-GO and timings go here.
 2. **Nothing deployed yet.** Everything now deploys with one command (see Done); "Deployed values" below gets filled in as soon as it finishes.

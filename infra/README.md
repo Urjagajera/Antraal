@@ -85,7 +85,8 @@ node infra/scripts/deploy-everything.mjs --email <your email>
 It bootstraps CDK, deploys AntraalBudgets, AntraalDemo, AntraalCore (admin user only the first
 time), builds the dashboard, deploys AntraalWeb, checks the API answers 401 and 404, and prints
 the values to pass on (no account ID in it). It only creates and updates, never deletes, so it is
-safe to run again. `--skip-demo` leaves AntraalDemo alone. The steps it runs, one by one:
+safe to run again. `--skip-demo` leaves AntraalDemo alone; `--skip-budgets` skips the budget
+stack (if CloudFormation refuses it, make the budget in the console as in step 1). The steps it runs, one by one:
 
 ### 0. CDK bootstrap
 

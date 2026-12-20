@@ -12,7 +12,9 @@
 //
 // --email      address for the budget alerts and, on the first AntraalCore deploy only, the
 //              dashboard admin (Cognito emails a temporary password). Never committed.
-// --skip-demo  leave AntraalDemo alone (e.g. right after the spike, before resetting the demo).
+// --skip-demo     leave AntraalDemo alone (e.g. right after the spike, before resetting the demo).
+// --skip-budgets  leave AntraalBudgets alone (if CloudFormation refuses it, make the same budget in
+//                 the console: Billing -> Budgets, $5 monthly, alerts at $1 and $5).
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -35,13 +37,14 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-  const opts = { email: null, skipDemo: false };
+  const opts = { email: null, skipDemo: false, skipBudgets: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--email' && argv[i + 1]) opts.email = argv[++i].trim();
     else if (arg.startsWith('--email=')) opts.email = arg.slice('--email='.length).trim();
     else if (arg === '--skip-demo') opts.skipDemo = true;
-    else fail(`Unknown argument "${arg}". Usage: node infra/scripts/deploy-everything.mjs --email you@example.com [--skip-demo]`);
+    else if (arg === '--skip-budgets') opts.skipBudgets = true;
+    else fail(`Unknown argument "${arg}". Usage: node infra/scripts/deploy-everything.mjs --email you@example.com [--skip-demo] [--skip-budgets]`);
   }
   if (!opts.email) fail('Pass your email: node infra/scripts/deploy-everything.mjs --email you@example.com');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(opts.email)) fail(`"${opts.email}" does not look like an email address.`);
@@ -106,7 +109,8 @@ async function main() {
   console.log(`Deploying into AWS account ********${account.slice(-4)}, region ${REGION}.`);
 
   run('1/6 CDK bootstrap', 'npx', ['cdk', 'bootstrap', `aws://${account}/${REGION}`], infraDir);
-  run('2/6 Budget alerts', 'npx', ['cdk', 'deploy', STACKS.budgets, '-c', `budgetEmail=${opts.email}`, '--require-approval', 'never'], infraDir);
+  if (opts.skipBudgets) console.log('\n━━ 2/6 Budget alerts ━━\nSkipped (--skip-budgets).');
+  else run('2/6 Budget alerts', 'npx', ['cdk', 'deploy', STACKS.budgets, '-c', `budgetEmail=${opts.email}`, '--require-approval', 'never'], infraDir);
   if (opts.skipDemo) console.log('\n━━ 3/6 Demo project ━━\nSkipped (--skip-demo).');
   else run('3/6 Demo project', 'npx', ['cdk', 'deploy', STACKS.demo, '--require-approval', 'never'], demoDir);
 

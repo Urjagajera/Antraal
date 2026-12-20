@@ -27,7 +27,7 @@ See `docs/ACTION_PLAN.md` §3–§4.
   - Fail safe around the whole run: never leaves the project `waking` with the lock held.
   - `infra/test/wake-workflow.test.ts` runs the synthesized state machine locally against the real step code: full wake, reuse, app never answers, AMI not ready, launch crash after RunInstances, newer wake takes over, Fail safe. It caught one real bug (cleanup skipped when the lock had just expired), fixed.
 - Dec 18 (night): **Fail safe now checks EC2** (your still-open item). If the whole sleep run crashes and every server in the plan is already gone with an `available` AMI, it ends plan `partially-failed` + project `sleeping` with an `errorMessage`, so the wake link keeps working. Any doubt (a server still running, AMI not confirmed, EC2 not answering) still ends `error` like before. It reads the manifest first, so a crash before anything was saved makes no EC2 calls. 2 new tests.
-- Dec 18 (night): **one-command deploy**: `npm run deploy:everything -w @antraal/infra -- --email <email>` bootstraps CDK, deploys AntraalBudgets, AntraalDemo, AntraalCore (admin user only the first time), builds the dashboard, deploys AntraalWeb, checks the API answers 401/404 and prints the deployed values. Creates/updates only, never deletes. Dry-run tested here with a fake AWS CLI; not run on AWS yet.
+- Dec 18 (night): **one-command deploy**: `node infra/scripts/deploy-everything.mjs --email <email>` bootstraps CDK, deploys AntraalBudgets, AntraalDemo, AntraalCore (admin user only the first time), builds the dashboard, deploys AntraalWeb, checks the API answers 401/404 and prints the deployed values. Creates/updates only, never deletes. Dry-run tested here with a fake AWS CLI; not run on AWS yet.
 - Whole repo: 303 tests passing, typecheck clean.
 
 ## Changed in shared code
@@ -58,7 +58,7 @@ See `docs/ACTION_PLAN.md` §3–§4.
 - Dashboard (CloudFront) URL:
 
 ## Next
-- Tonight, on my PC: `npm run deploy:everything -w @antraal/infra -- --email …`, then fill in "Deployed values".
+- Tonight, on my PC: `node infra/scripts/deploy-everything.mjs --email …`, then fill in "Deployed values".
 - Spike on the demo (`npm run spike -w @antraal/demo`), write GO/NO-GO here, reset the demo (`docs/spike.md` §4).
 - Dashboard sign-in, discovery on `AntraalDemo`, first real sleep → wake (`infra/README.md` 4b and 4c), then `end(sleep-workflow)` and `end(wake-workflow)`. Results go here.
 - Then full cycle runs #2 and #3, cost cleanup checklist (ACTION_PLAN §6), auto-sleep only if everything is green.

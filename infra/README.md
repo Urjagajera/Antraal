@@ -79,7 +79,7 @@ One-time setup: Node 22, AWS CLI v2 logged in (`aws sts get-caller-identity` wor
 the repo root:
 
 ```bash
-npm run deploy:everything -w @antraal/infra -- --email <your email>
+node infra/scripts/deploy-everything.mjs --email <your email>
 ```
 
 It bootstraps CDK, deploys AntraalBudgets, AntraalDemo, AntraalCore (admin user only the first

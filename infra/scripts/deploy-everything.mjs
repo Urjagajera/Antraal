@@ -8,7 +8,7 @@
 // It only creates and updates. It never terminates, deletes or releases anything, so it is safe
 // to run again (for example after a pull: unchanged stacks are skipped by CloudFormation).
 //
-//   npm run deploy:everything -w @antraal/infra -- --email you@example.com
+//   node infra/scripts/deploy-everything.mjs --email you@example.com
 //
 // --email      address for the budget alerts and, on the first AntraalCore deploy only, the
 //              dashboard admin (Cognito emails a temporary password). Never committed.
@@ -41,9 +41,9 @@ function parseArgs(argv) {
     if (arg === '--email' && argv[i + 1]) opts.email = argv[++i].trim();
     else if (arg.startsWith('--email=')) opts.email = arg.slice('--email='.length).trim();
     else if (arg === '--skip-demo') opts.skipDemo = true;
-    else fail(`Unknown argument "${arg}". Usage: npm run deploy:everything -w @antraal/infra -- --email you@example.com [--skip-demo]`);
+    else fail(`Unknown argument "${arg}". Usage: node infra/scripts/deploy-everything.mjs --email you@example.com [--skip-demo]`);
   }
-  if (!opts.email) fail('Pass your email: npm run deploy:everything -w @antraal/infra -- --email you@example.com');
+  if (!opts.email) fail('Pass your email: node infra/scripts/deploy-everything.mjs --email you@example.com');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(opts.email)) fail(`"${opts.email}" does not look like an email address.`);
   return opts;
 }
